@@ -49,6 +49,7 @@ struct MenuBarPresentation: Equatable, Sendable {
         mode: UsagePresentationMode,
         now: Date = .now
     ) {
+        let providerStates = providerStates.map { $0.currentPublication(at: now) }
         self.persistedPinnedProviderRawValue = persistedPinnedProviderRawValue
         persistedPinnedProvider = persistedPinnedProviderRawValue.flatMap(ProviderID.init(rawValue:))
         self.displayStyle = displayStyle

@@ -3,6 +3,7 @@ import Foundation
 enum ClaudeProviderError: Error, Equatable, Sendable {
     case noRateLimits
     case sourceUnavailable
+    case sourceRemoved
 }
 
 extension ClaudeProviderError: ProviderStatusProvidingError {
@@ -12,16 +13,28 @@ extension ClaudeProviderError: ProviderStatusProvidingError {
             .failed(.usageUnavailable)
         case .sourceUnavailable:
             .failed(.refreshFailed)
+        case .sourceRemoved:
+            .notConfigured
+        }
+    }
+
+    var runtimeAvailability: ProviderRuntimeAvailability {
+        switch self {
+        case .noRateLimits: .unavailable(.awaitingSource)
+        case .sourceUnavailable: .unavailable(.providerError)
+        case .sourceRemoved: .unavailable(.sourceUnavailable)
         }
     }
 }
 
-struct ClaudeProvider: UsageProvider, Sendable {
-    let id = ProviderID.claude
+actor ClaudeProvider: UsageProvider {
+    nonisolated let id = ProviderID.claude
 
     private let reader: any ClaudeUsageSnapshotReading
     private let locale: Locale
     private let now: @Sendable () -> Date
+    private var readSequence: UInt64 = 0
+    private var hasObservedSource = false
 
     init(
         reader: any ClaudeUsageSnapshotReading = ClaudeSnapshotReader(),
@@ -45,9 +58,44 @@ struct ClaudeProvider: UsageProvider, Sendable {
     }
 
     func fetchUsage() async throws -> ProviderUsageSnapshot {
+        readSequence &+= 1
+        let sequence = readSequence
+        do {
+            let snapshot = try await readUsage()
+            try Task.checkCancellation()
+            guard sequence == readSequence else { throw CancellationError() }
+            return snapshot
+        } catch {
+            // A superseded failure must not invalidate a newer successful source either.
+            guard sequence == readSequence else { throw CancellationError() }
+            if let error = error as? ClaudeSnapshotReaderError {
+                switch error {
+                case .invalidSnapshot, .snapshotTooLarge, .unsupportedSchema, .sourceChanged:
+                    hasObservedSource = true
+                default: break
+                }
+            }
+            if error is ClaudeContractError { hasObservedSource = true }
+            if error as? ClaudeSnapshotReaderError == .snapshotNotFound, hasObservedSource {
+                throw ClaudeProviderError.sourceRemoved
+            }
+            throw error
+        }
+    }
+
+    private func readUsage() async throws -> ProviderUsageSnapshot {
         let document: ClaudeUsageSnapshotDocument
         do {
-            document = try await reader.readSnapshot()
+            let observation = try await reader.readObservation()
+            try Task.checkCancellation()
+            hasObservedSource = true
+            if let generation = observation.generation {
+                guard try await reader.currentGeneration() == generation else {
+                    throw ClaudeSnapshotReaderError.sourceChanged
+                }
+                try Task.checkCancellation()
+            }
+            document = observation.document
         } catch is CancellationError {
             throw CancellationError()
         } catch let error as any ProviderStatusProvidingError {
@@ -59,9 +107,10 @@ struct ClaudeProvider: UsageProvider, Sendable {
         guard document.schemaVersion == ClaudeSnapshotReader.supportedSchemaVersion else {
             throw ClaudeSnapshotReaderError.unsupportedSchema(version: document.schemaVersion)
         }
+        let validationDate = now()
         let sample = try ClaudeQuotaValidation.sample(
             fiveHour: document.rateLimits.fiveHour, sevenDay: document.rateLimits.sevenDay,
-            observedAt: document.capturedAt, version: document.claudeCodeVersion, now: now()
+            observedAt: document.capturedAt, version: document.claudeCodeVersion, now: validationDate
         )
         var windows: [UsageWindow] = []
 
@@ -96,7 +145,7 @@ struct ClaudeProvider: UsageProvider, Sendable {
                 label: "Claude Code status-line snapshot",
                 documentationURL: URL(string: "https://code.claude.com/docs/en/statusline")
             ),
-            validity: sample.isStale(at: now()) ? .stale : .unexpired
+            validity: sample.isStale(at: validationDate) ? .stale : .unexpired
         )
     }
 

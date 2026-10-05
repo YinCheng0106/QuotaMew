@@ -18,6 +18,61 @@ final class NotificationServiceTests: XCTestCase {
         XCTAssertTrue(store.loadLocalResetDetectionState().entries.isEmpty)
     }
 
+    func testClaudeDisableClearsPendingRequestsAndPersistedBaselineWithoutTouchingCodex() async {
+        let center = TestUserNotificationCenter()
+        let store = TestNotificationStateStore()
+        seedClaudeNotificationState(store)
+        let claude = "quotapulse.reset.claude.lifecycle-0.primary.123.long.360m"
+        let completed = "quotapulse.reset-completed.claude.lifecycle-0.primary.123"
+        let codex = "quotapulse.reset.codex.lifecycle-0.primary.123.long.360m"
+        center.pendingIdentifiers = [claude, completed, codex]
+        let service = NotificationService(center: center, stateStore: store)
+        service.providerEnablementDidChange(.claude, isEnabled: false)
+        await service.waitForProviderCleanupForTesting(.claude)
+        XCTAssertEqual(center.removedIdentifiers, [[claude, completed]])
+        XCTAssertEqual(store.load().entries.map(\.providerID), [.codex])
+        XCTAssertEqual(store.loadLocalResetDetectionState().entries.map(\.providerID), [.codex])
+        XCTAssertTrue(center.requests.isEmpty)
+    }
+
+    func testClaudeSourceInvalidationClearsPendingStateEvenAfterLaunchReconciliation() async {
+        let center = TestUserNotificationCenter()
+        let store = TestNotificationStateStore()
+        let service = NotificationService(center: center, stateStore: store)
+        await service.evaluate([], now: now)
+        seedClaudeNotificationState(store)
+        let claude = "quotapulse.reset.claude.lifecycle-0.primary.123.long.360m"
+        center.pendingIdentifiers = [claude]
+        await service.evaluate([ProviderState(providerID: .claude, status: .failed(.refreshFailed),
+            snapshot: nil, runtimeAvailability: .unavailable(.invalidData))], now: now)
+        XCTAssertEqual(center.removedIdentifiers, [[claude]])
+        XCTAssertFalse(store.load().entries.contains { $0.providerID == .claude })
+        XCTAssertFalse(store.loadLocalResetDetectionState().entries.contains { $0.providerID == .claude })
+        XCTAssertTrue(center.requests.isEmpty)
+        XCTAssertEqual(center.authorizationRequestCount, 0)
+    }
+
+    func testFreshClaudeLifecycleSourceCannotScheduleNotificationDespiteEnabledPreferences() async {
+        let (service, center, store) = makeService()
+        await service.evaluate([makeState(providerID: .claude, resetAfter: 3_600, usedPercentage: 50)], now: now)
+        XCTAssertTrue(center.requests.isEmpty)
+        XCTAssertTrue(store.load().entries.isEmpty)
+        XCTAssertTrue(store.loadLocalResetDetectionState().entries.isEmpty)
+        XCTAssertEqual(center.authorizationRequestCount, 0)
+    }
+
+    private func seedClaudeNotificationState(_ store: TestNotificationStateStore) {
+        store.save(.init(entries: ProviderID.allCases.map {
+            .init(providerID: $0, windowID: "primary", resetWindowIdentityMinute: 123,
+                  currentResetMinute: 123, emittedThresholdMinutes: [60], lastObservedMinute: 120)
+        }))
+        store.saveLocalResetDetectionState(.init(entries: ProviderID.allCases.map {
+            .init(providerID: $0, windowID: "primary", cycleIdentifier: "synthetic",
+                  providerCycleIdentifier: nil, resetMinute: 123, capturedAtSecond: 120,
+                  usedPercentage: 50, lastNotifiedCycleIdentifier: nil)
+        }))
+    }
+
     func testReserveDoesNotSendRemindersCompletedResetsOrRequestPermission() async {
         for bucket in ["base_model_inference", "gpt-reserve"] {
             let (service, center, store) = makeService(status: .notDetermined)

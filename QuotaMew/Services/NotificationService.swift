@@ -159,6 +159,8 @@ final class NotificationService: NotificationServicing {
               launchReconciliationTask == nil
         else { return }
 
+        clearGatedClaudeState()
+
         let center = center
         launchReconciliationTask = Task { @MainActor [weak self] in
             let identifiers = await center.pendingRequestIdentifiers()
@@ -169,6 +171,11 @@ final class NotificationService: NotificationServicing {
     func evaluate(_ providerStates: [ProviderState], now: Date) async {
         prepareForLaunch()
         await launchReconciliationTask?.value
+        if providerStates.contains(where: { $0.providerID == .claude }) {
+            clearGatedClaudeState()
+            scheduleProviderCleanup(.claude)
+            await providerCleanupTasks[.claude]?.value
+        }
         evaluationGeneration &+= 1
         let generation = evaluationGeneration
         let notificationPreferences = preferences?.notificationPreferences ?? .defaults
@@ -345,7 +352,23 @@ final class NotificationService: NotificationServicing {
         resetState.entries.removeAll { $0.providerID == providerID }
         stateStore.saveLocalResetDetectionState(resetState)
 
-        guard !isEnabled, providerCleanupTasks[providerID] == nil else { return }
+        if providerID == .claude { clearGatedClaudeState() }
+        guard !isEnabled else { return }
+        scheduleProviderCleanup(providerID)
+    }
+
+    private func clearGatedClaudeState() {
+        guard ProviderID.claude.capabilities.support(for: .resetNotifications) == .unsupported else { return }
+        var resetState = stateStore.loadLocalResetDetectionState()
+        resetState.entries.removeAll { $0.providerID == .claude }
+        stateStore.saveLocalResetDetectionState(resetState)
+        var reminderState = stateStore.load()
+        reminderState.entries.removeAll { $0.providerID == .claude }
+        stateStore.save(reminderState)
+    }
+
+    private func scheduleProviderCleanup(_ providerID: ProviderID) {
+        guard providerCleanupTasks[providerID] == nil else { return }
         let center = center
         providerCleanupTasks[providerID] = Task { @MainActor [weak self] in
             let identifiers = await center.pendingRequestIdentifiers()

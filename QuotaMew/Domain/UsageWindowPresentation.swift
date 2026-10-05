@@ -65,6 +65,7 @@ struct ProviderWindowsPresentation: Equatable, Sendable {
     let showsReserveProminently: Bool
 
     init(state: ProviderState, now: Date = .now) {
+        let state = state.currentPublication(at: now)
         let windows = state.snapshot?.windows ?? []
         regularWindows = windows.filter {
             !UsageWindowPresentation(providerID: state.providerID, window: $0).isReserve

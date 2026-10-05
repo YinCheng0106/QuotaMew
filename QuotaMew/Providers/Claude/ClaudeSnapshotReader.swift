@@ -3,6 +3,16 @@ import Darwin
 
 protocol ClaudeUsageSnapshotReading: Sendable {
     func readSnapshot() async throws -> ClaudeUsageSnapshotDocument
+    func readObservation() async throws -> ClaudeSnapshotObservation
+    func currentGeneration() async throws -> ClaudeSnapshotGeneration?
+}
+
+extension ClaudeUsageSnapshotReading {
+    // Document-only deterministic sources carry no filesystem identity.
+    func readObservation() async throws -> ClaudeSnapshotObservation {
+        try await .init(document: readSnapshot(), generation: nil)
+    }
+    func currentGeneration() async throws -> ClaudeSnapshotGeneration? { nil }
 }
 
 enum ClaudeSnapshotReaderError: Error, Equatable, Sendable {
@@ -11,6 +21,7 @@ enum ClaudeSnapshotReaderError: Error, Equatable, Sendable {
     case permissionDenied
     case snapshotTooLarge
     case invalidSnapshot
+    case sourceChanged
     case unsupportedSchema(version: Int)
 }
 
@@ -20,7 +31,7 @@ extension ClaudeSnapshotReaderError: ProviderStatusProvidingError {
         switch self {
         case .snapshotNotFound:
             .notConfigured
-        case .snapshotUnreadable, .permissionDenied, .snapshotTooLarge, .invalidSnapshot, .unsupportedSchema:
+        case .snapshotUnreadable, .permissionDenied, .snapshotTooLarge, .invalidSnapshot, .unsupportedSchema, .sourceChanged:
             .failed(.refreshFailed)
         }
     }
@@ -32,6 +43,7 @@ extension ClaudeSnapshotReaderError: ProviderStatusProvidingError {
         case .snapshotUnreadable: .unavailable(.providerError)
         case .snapshotTooLarge, .invalidSnapshot: .unavailable(.invalidData)
         case .unsupportedSchema: .unavailable(.unsupportedSchema)
+        case .sourceChanged: .unavailable(.sourceUnavailable)
         }
     }
 }
@@ -87,7 +99,7 @@ private struct ClaudeSnapshotEnvelope: Decodable {
 
 struct ClaudeSnapshotObservation: Equatable, Sendable {
     let document: ClaudeUsageSnapshotDocument
-    let generation: ClaudeSnapshotGeneration
+    let generation: ClaudeSnapshotGeneration?
 }
 
 struct ClaudeSnapshotReader: ClaudeUsageSnapshotReading, Sendable {
@@ -109,6 +121,21 @@ struct ClaudeSnapshotReader: ClaudeUsageSnapshotReading, Sendable {
 
     func readSnapshot() async throws -> ClaudeUsageSnapshotDocument {
         try await readObservation().document
+    }
+
+    // One bounded metadata check of the current path before publication. This is
+    // not a watcher and does not decode or renew the captured observation.
+    func currentGeneration() async throws -> ClaudeSnapshotGeneration? {
+        try Task.checkCancellation()
+        let handle = try opener.openSnapshot(at: fileURL)
+        defer { try? handle.close() }
+        var metadata = stat()
+        guard fstat(handle.fileDescriptor, &metadata) == 0,
+              ClaudeSnapshotFileOpener.hasSafeMetadata(metadata, effectiveUID: geteuid()) else {
+            throw ClaudeSnapshotReaderError.snapshotUnreadable
+        }
+        try Task.checkCancellation()
+        return .init(metadata)
     }
 
     func readObservation() async throws -> ClaudeSnapshotObservation {
@@ -148,6 +175,8 @@ struct ClaudeSnapshotReader: ClaudeUsageSnapshotReading, Sendable {
         var after = stat()
         guard fstat(handle.fileDescriptor, &after) == 0,
               before.st_size == after.st_size,
+              before.st_ctimespec.tv_sec == after.st_ctimespec.tv_sec,
+              before.st_ctimespec.tv_nsec == after.st_ctimespec.tv_nsec,
               before.st_mtimespec.tv_sec == after.st_mtimespec.tv_sec,
               before.st_mtimespec.tv_nsec == after.st_mtimespec.tv_nsec,
               ClaudeSnapshotFileOpener.hasSafeMetadata(after, effectiveUID: geteuid()) else {

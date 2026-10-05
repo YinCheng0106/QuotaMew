@@ -86,7 +86,8 @@ actor UsageService {
             return ProviderState(
                 providerID: provider.id,
                 status: snapshot.validity == .stale ? .stale : .available,
-                snapshot: snapshot
+                snapshot: provider.id == .claude && snapshot.validity == .stale ? nil : snapshot,
+                runtimeAvailability: snapshot.validity == .stale ? .unavailable(.stale) : .available
             )
         } catch is CancellationError {
             return nil
@@ -94,7 +95,8 @@ actor UsageService {
             return ProviderState(
                 providerID: provider.id,
                 status: error.providerStatus,
-                snapshot: nil
+                snapshot: nil,
+                runtimeAvailability: error.runtimeAvailability
             )
         } catch {
             return ProviderState(

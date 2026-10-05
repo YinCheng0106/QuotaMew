@@ -25,6 +25,7 @@ struct ProviderStatePresentation: Equatable {
         staleInterval: TimeInterval = Self.defaultStaleInterval,
         locale: Locale = .autoupdatingCurrent
     ) {
+        let state = state.currentPublication(at: now)
         let hasUsage = state.snapshot?.windows.isEmpty == false
         let isSnapshotOld = state.snapshot.map {
             now.timeIntervalSince($0.capturedAt) >= staleInterval
@@ -85,6 +86,16 @@ struct ProviderStatePresentation: Equatable {
                 title: localized("Provider disabled"),
                 detail: localized("Enable this provider in Settings to resume updates."),
                 systemImageName: "pause.circle",
+                supportLabel: supportLabel,
+                showsStatusMessage: true
+            )
+        case .stale where state.providerID == .claude:
+            self.init(
+                kind: .stale,
+                badgeLabel: localized("Stale"),
+                title: localized("Usage may be out of date"),
+                detail: localized("Usage data unavailable"),
+                systemImageName: "clock.badge.exclamationmark",
                 supportLabel: supportLabel,
                 showsStatusMessage: true
             )

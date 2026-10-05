@@ -11,7 +11,7 @@ enum ProviderCapabilitySupport: Equatable, Sendable {
 
 enum ProviderRuntimeUnavailableReason: Equatable, Sendable {
     case notInstalled, notAuthenticated, awaitingSource, unsupportedVersion
-    case unsupportedSchema, invalidData, permissionDenied, providerError
+    case unsupportedSchema, invalidData, permissionDenied, sourceUnavailable, providerError
     case stale, continuityUnknown
 }
 

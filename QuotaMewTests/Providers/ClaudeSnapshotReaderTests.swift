@@ -237,6 +237,39 @@ final class ClaudeSnapshotReaderTests: XCTestCase {
         XCTAssertEqual(errno, EBADF)
     }
 
+    func testInvalidDecodeClosesDescriptor() async throws {
+        let file = temporaryFileURL()
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Data("malformed".utf8).write(to: file)
+        let handle = try ClaudeSnapshotFileOpener().openSnapshot(at: file)
+        let descriptor = handle.fileDescriptor
+        let reader = ClaudeSnapshotReader(fileURL: file, opener: SuppliedSnapshotOpener(handle: handle))
+        do { _ = try await reader.readObservation(); XCTFail("Expected invalid input") }
+        catch { XCTAssertEqual(error as? ClaudeSnapshotReaderError, .invalidSnapshot) }
+        XCTAssertEqual(fcntl(descriptor, F_GETFD), -1)
+        XCTAssertEqual(errno, EBADF)
+    }
+
+    func testGenerationCheckClosesDescriptorOnSuccessAndCancellation() async throws {
+        let file = temporaryFileURL()
+        defer { try? FileManager.default.removeItem(at: file) }
+        try validData(used: 10).write(to: file)
+        let handle = try ClaudeSnapshotFileOpener().openSnapshot(at: file)
+        let descriptor = handle.fileDescriptor
+        let reader = ClaudeSnapshotReader(fileURL: file, opener: SuppliedSnapshotOpener(handle: handle))
+        let generation = try await reader.currentGeneration()
+        XCTAssertNotNil(generation)
+        XCTAssertEqual(fcntl(descriptor, F_GETFD), -1)
+        let cancelledHandle = try ClaudeSnapshotFileOpener().openSnapshot(at: file)
+        let cancelledDescriptor = cancelledHandle.fileDescriptor
+        let cancelled = ClaudeSnapshotReader(fileURL: file, opener: CancelOnOpenSnapshotOpener(handle: cancelledHandle))
+        let task = Task { try await cancelled.currentGeneration() }
+        do { _ = try await task.value; XCTFail("Expected cancellation") }
+        catch { XCTAssertTrue(error is CancellationError) }
+        XCTAssertEqual(fcntl(cancelledDescriptor, F_GETFD), -1)
+        XCTAssertEqual(errno, EBADF)
+    }
+
     func testInvalidOwnedPercentagesVersionsAndPrivateErrors() async throws {
         let file = temporaryFileURL()
         defer { try? FileManager.default.removeItem(at: file) }
@@ -268,6 +301,11 @@ final class ClaudeSnapshotReaderTests: XCTestCase {
 private struct DeniedSnapshotOpener: ClaudeSnapshotOpening {
     let code: Int32
     func openSnapshot(at url: URL) throws -> FileHandle { throw ClaudeSnapshotFileOpener.error(for: code) }
+}
+
+private struct SuppliedSnapshotOpener: ClaudeSnapshotOpening {
+    let handle: FileHandle
+    func openSnapshot(at url: URL) throws -> FileHandle { handle }
 }
 
 private struct CancelOnOpenSnapshotOpener: ClaudeSnapshotOpening {

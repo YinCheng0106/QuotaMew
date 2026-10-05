@@ -265,14 +265,14 @@ final class ClaudeProviderTests: XCTestCase {
         }
     }
 
-    func testExpiredResetRemainsLastReportedSampleAndServiceIsStale() async {
+    func testExpiredResetClearsCurrentPublicationAndServiceIsStale() async {
         let provider = makeProvider(reader: StubClaudeUsageSnapshotReader(result: .success(
             makeDocument(fiveHour: .init(usedPercentage: 73, resetsAt: 1_999_999_999))
         )))
         let states = await UsageService(providers: [provider]).refresh()
         XCTAssertEqual(states.first?.status, .stale)
-        XCTAssertEqual(states.first?.snapshot?.windows.first?.usedPercentage, 73)
-        XCTAssertEqual(states.first?.snapshot?.windows.first?.resetAt, Date(timeIntervalSince1970: 1_999_999_999))
+        XCTAssertNil(states.first?.snapshot)
+        XCTAssertEqual(states.first?.runtimeAvailability, .unavailable(.stale))
     }
 
     private func makeDocument(

@@ -17,7 +17,7 @@ final class AppModel {
     var activeProviderStates: [ProviderState] {
         providerStates.filter {
             enabledProviderIDs.contains($0.providerID) && $0.status != .disabled
-        }
+        }.map { $0.currentPublication(at: now()) }
     }
 
     var hasEnabledProviders: Bool {
@@ -248,7 +248,8 @@ final class AppModel {
                     snapshot: state.snapshot
                 )
             }
-            return ProviderState.loading(state.providerID, snapshot: state.snapshot)
+            return ProviderState.loading(state.providerID, snapshot:
+                state.providerID == .claude ? nil : state.snapshot)
         }
         if providerStates != loadingStates {
             providerStates = loadingStates
@@ -313,8 +314,9 @@ final class AppModel {
             else {
                 return ProviderState.loading(state.providerID)
             }
-            notificationStates.append(state)
-            return state
+            let publication = state.currentPublication(at: completedAt)
+            notificationStates.append(publication)
+            return publication
         }
         let displayStates = eligibleStates.map { state in
             guard state.snapshot == nil,
@@ -356,7 +358,14 @@ final class AppModel {
             cancelScheduledRefresh(clearDeadline: true)
             nextRefreshDeadline = nil
         } else {
-            nextRefreshDeadline = completedAt.addingTimeInterval(max(delay, 0))
+            let normalDeadline = completedAt.addingTimeInterval(max(delay, 0))
+            // Reuse the one application schedule to revalidate passive Claude data
+            // at expiry; no provider timer, watcher or upstream request is created.
+            let claudeDeadline = displayStates.first { $0.providerID == .claude }?.snapshot.map {
+                min($0.capturedAt.addingTimeInterval(15 * 60 + 1),
+                    $0.windows.compactMap(\.resetAt).min() ?? .distantFuture)
+            }
+            nextRefreshDeadline = min(normalDeadline, claudeDeadline ?? normalDeadline)
         }
         #if DEBUG
         RuntimeDiagnostics.shared.refreshFinished(states: states, at: completedAt)
