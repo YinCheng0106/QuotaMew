@@ -1,6 +1,6 @@
 # QuotaMew 架構
 
-狀態：Milestone 1 實作基準、Codex provider core、Claude Code snapshot provider core、共用應用程式整合、v0.1 reset reminders、provider-agnostic 本機 reset detection、production privacy-safe compatibility diagnostics，以及 provider visibility／disabled semantics，2026-08-31。Production `AppDependencies` 已透過 `UsageProvider` 接入兩個 adapters；SwiftUI previews 保持 mock-only。Claude opt-in status-line bridge 與外部 Reset Intelligence feed 尚未實作。
+狀態：Milestone 1 實作基準、Codex provider core、Claude Code snapshot provider core、共用應用程式整合、v0.1 reset reminders、provider-agnostic 本機 reset detection、production privacy-safe compatibility diagnostics，以及 provider visibility／disabled semantics，2026-08-31。Production `AppDependencies` 已透過 `UsageProvider` 接入兩個 adapters；SwiftUI previews 保持 mock-only。2026-10-05 Claude passive bridge core／M3 source lifecycle 已完成 synthetic 驗證，opt-in activation／M2B live acceptance 仍 deferred；外部 Reset Intelligence feed 尚未實作。
 
 ## 1. 目標與限制
 
@@ -235,7 +235,7 @@ Runtime 持有唯一 `@Observable @MainActor ActivityModel`，只依 service + p
 
 ### M0／M1 non-live foundation（2026-10-05）
 
-M0／M1 已實作；M2A passive bridge core 已完成 synthetic 驗證，M2B opt-in live acceptance 尚未開始，Claude 仍為 **Experimental / Unverified**。`ProviderCapabilities` 是 UI-independent 的 domain policy：`ProviderCapabilitySupport`（supported／conditional／unsupported／unverified）、`ProviderRuntimeAvailability`（available／unknown／typed unavailable reason）、`ProviderCapabilityEnablement`（provider 與 feature consent）各自獨立，只有合併評估才形成可用資格。Codex 既有 quota、reset display／notifications、Account Activity、Activity Insights 與 Reserve 支援保持不變；broad auth diagnostic 為 unverified，不新增 Codex auth 推論。Claude quota、reset display 與 broad auth 為 conditional，其餘為 unsupported，通知直到 M5 才能重新評估。
+M0／M1 已實作；M2A passive bridge core 已完成 synthetic 驗證，M2B technical preview complete、live acceptance deferred／environment blocked；缺少 authenticated eligible Claude session 自然交付官方 rate_limits，並非 bridge/provider failure 或 unsupported contract。M3 lifecycle 已獨立以 deterministic sources 完成驗證；Claude 仍為 **Experimental / Unverified**。`ProviderCapabilities` 是 UI-independent 的 domain policy：`ProviderCapabilitySupport`（supported／conditional／unsupported／unverified）、`ProviderRuntimeAvailability`（available／unknown／typed unavailable reason）、`ProviderCapabilityEnablement`（provider 與 feature consent）各自獨立，只有合併評估才形成可用資格。Codex 既有 quota、reset display／notifications、Account Activity、Activity Insights 與 Reserve 支援保持不變；broad auth diagnostic 為 unverified，不新增 Codex auth 推論。Claude quota、reset display 與 broad auth 為 conditional，其餘為 unsupported，通知直到 M5 才能重新評估。
 
 純值依賴方向為 `ClaudeStatusLineInput` snake_case allowlist → `ClaudeQuotaValidation` → `ClaudeValidatedQuotaSample` → 自有 `ClaudeUsageSnapshotDocument`／既有 `UsageProvider` normalization。官方原始輸入與 camelCase `usage-v1.json` 不是相同 schema。只模型化 five_hour／seven_day；unknown、gateway spend、cost、model、workspace、prompt、transcript、credentials 等不進 normalized output，decode errors 收斂為固定 enum，無 raw payload/error logging。
 
@@ -257,13 +257,33 @@ Claude source 失效／invalid snapshot／停用會清除 AppModel cached sample
 
 `ClaudeSnapshotWriter` 從 root descriptor 以 openat／O_NOFOLLOW 逐層開啟目錄；祖先需 root／same UID 且非 group/other writable，root-owned sticky temporary ancestor 可供 synthetic fixture。缺目錄以 0700 建立，最終目錄要求 same UID／0700，不自動 chmod 既有不合規目錄。Leaf 必須 regular／same UID／0600／single-link，拒絕 symlink／FIFO／hardlink。以 final-directory nonblocking flock 排除同時 writer；busy 是安全 write failure，不阻礙 renderer。Same-directory exclusive temp 0600、完整 write loop、fsync file、commit 前再驗 leaf／取消、renameat、fsync parent；失敗／cooperative cancellation 清 temp，不 truncate final。Rename 後 fsync failure 是完整檔案但 durability 未確認，不能假稱未 commit。同 UID malicious process／kill -9／power-loss durability 不由這些 tests 證明。
 
-Atomic replacement 的 device／inode／ctime 為 ephemeral source generation；reader `readObservation()` 從同一 pinned descriptor 回傳 generation 與 v1 document。重讀相同 inode 不產生新 delivery；新 bridge replacement 產生新 generation，即使 quota 相同。標記不序列化、不跨 source lifecycle 持久化、不當 account/reset-cycle identity；M3 尚未接入 App lifecycle。
+Atomic replacement 的 device／inode／ctime 為 ephemeral source generation；reader `readObservation()` 從同一 pinned descriptor 回傳 generation 與 v1 document。重讀相同 inode 不產生新 delivery；新 bridge replacement 產生新 generation，即使 quota 相同。標記不序列化、不跨 source lifecycle 持久化、不當 account/reset-cycle identity；M3 在發布前比對 current path generation。
 
 `ClaudeBridgeComposition` 以 posix_spawn 建立獨立 downstream process group，並行 pump 原始 stdin 與 stdout，避免 pipe deadlock。Structured executable／argv 用於測試；future 原 renderer command 保留為 opaque local owner-only reference，由固定 `/bin/sh -c` 解譯，不將 provider bytes 插入 shell syntax。Downstream stdout 在 64 KiB／2 秒內原樣轉送，stderr 丟棄，bridge 不加 stdout／raw diagnostics。Capture/write failure + renderer success 回 exit 0；capture success + renderer failure 保留 snapshot 與已輸出內容、回 renderer exit；launch／timeout／output-bound failure 為 127／124／125。Owned pipes 在所有 paths 關閉；timeout／cancel 清專屬 process group 並 reap direct child。這是 invocation 內事件式 I/O wait，沒有 background timer、network、provider process、polling schedule 或 history。
 
 `ClaudeBridgeSetupPreview` 僅處理 caller-supplied synthetic settings，顯示 existing／absent、changed keys、helper／reference paths、editable／shadowed／managed／unknown。保留既有 renderer command／statusLine 額外 keys，不執行 real command、不持久化 preview。Synthetic rollback 返回逐 byte 相同的原設定；current settings 與 installed proposal 不同時拒絕盲目 rollback。Future M2B 最小 durable backup 為原 statusLine 的 exact value／absent marker、opaque command reference 與 installed-value reference，均需 owner-only、不可 log/export；不備份 credentials 或整份 Claude 設定。Managed precedence 與 `allowManagedHooksOnly`／outside-managed `disableAllHooks` 可以阻止 user integration；higher-priority source 為 shadowed，sources/trust/policy 證據不足為 unknown。沒有 real settings scanner 或 mutation API。
 
-完整 synthetic matrix、build/test counts、限制與 live gates 見 [Claude foundation §19](docs/CLAUDE_PROVIDER_FOUNDATION.md#19-m2a--passive-bridge-core2026-10-05)。M0／M1／M2A complete；M2B／M3+ not started。Claude notifications 在 M5 前 gated；Activity／Insights／Reserve 仍 unsupported。
+完整 synthetic matrix、build/test counts、限制與 live gates 見 [Claude foundation §19](docs/CLAUDE_PROVIDER_FOUNDATION.md#19-m2a--passive-bridge-core2026-10-05) 與 §20。M0／M1／M2A complete；M2B technical preview complete、live acceptance deferred／environment blocked。Claude notifications 在 M5 前 gated；Activity／Insights／Reserve 仍 unsupported。
+
+### M3 — Provider／source lifecycle（2026-10-05，synthetic only）
+
+Provider support、source runtime availability、published quota 是三個獨立判斷。沿用 M0 的 capability support；`ProviderState.runtimeAvailability` 保存已知 source/runtime 分類，`status` 保持既有 presentation contract，optional `snapshot` 才是目前可呈現的 quota。Runtime available 不等同每個 capability 可用，例如 reset-only window 不補 percentage，notifications 更不由來源資格開啟。沒有新增萬用 failed source enum，也不保存 raw error。
+
+首次 missing 為 notConfigured + awaitingSource；曾觀察到來源後 ENOENT（檔案刪除／目錄移除）為 notConfigured + sourceUnavailable。Permission denied、invalidData、unsupportedSchema、unsupportedVersion、unknown／providerError 保留獨立型別；不猜 logout、network failure 或零額度。讀取失敗或無有效視窗沒有 publication；後續有效來源可恢復，不需重啟或安裝 bridge。
+
+選擇 **stale 清除目前數值**：capturedAt 仍是本機 observedAt，年齡 >15 分鐘，或任一 reported resetAt <= now，整份 Claude current sample 失效。五小時／七日單獨有效；缺窗不補零、不沿用舊窗。Adapter 可回傳標 stale 的驗證歷史樣本，UsageService／AppModel 發布時清除 snapshot、保留 stale runtime；沒有 last-known quota cache。讀取／mtime 不 renew，invalid replacement 不使舊樣本變新。Reset expiry 不建立新週期、不設百分比為零、不 advance timestamp、不聲稱 reset completed。
+
+`ClaudeProvider` actor 只保存 bounded process-local read sequence 與「曾觀察 source」旗標，不保存 quota/account baseline。Sequence 淘汰重疊 async read 的舊 success／failure；M2A filesystem generation 在同一次 fetch 的發布前由 bounded no-follow metadata open 再比對，拒絕 pinned old inode，包含新來源 invalid／deleted 的情境。所有 handles 以 defer 關閉，取消會丟棄 completion。這是 refresh boundary 的檢查，不宣稱即時發現檢查後的外部變更；沒有 watcher／poll loop。Opaque file marker 只做 equality，不假設 inode 大小能排序 generation。
+
+AppModel 既有 refreshGeneration／providerLifecycleGenerations 保護整輪 refresh 與 disable→enable；不新增第二套 enablement token。停用立即清 publication、增加既有 generation、停止未來 Claude work／取消全停用時的共用排程；已開始的 bounded I/O 可安全收尾，晚到結果不能 republish。重新啟用先 loading、無 snapshot，必須重讀；stale disk source 仍 stale。Claude refresh loading 也不借用前次 quota memory。Codex 的 loading／failure／disabled cache 行為維持不變。
+
+既有唯一 application schedule 取 normal deadline 與 Claude capture-expiry／最早 reset deadline 的較早者，讓 expiry 可由下一輪 bounded read 更新；沒有新增 Claude task owner、subprocess、watcher、network service 或 timer。Visible projections 同樣使用純 `currentPublication(at:)` 防止已過期數值；沿用既有 stale／Experimental 文案與 layout，不改 localization catalog，不進行 M4 redesign。Application sleeping／scheduler tolerance 並非精準 wall-clock delivery，expiry 判斷本身依讀取／呈現時的 now，wake 沿用既有排程恢復。
+
+Account continuity 固定 unknown；generation、source replacement、same values、reset time 均不證明 same account／account switch／reset cycle。Claude notifications 維持 M5 hard gate：啟動、停用／重新啟用、來源評估清除 gated Claude baseline／dedup；pending requests 沿用 bounded provider cleanup 並在 destructive point 檢查 eligibility。有效／fresh／future reset 也不發 approaching 或 completed notifications、不要求 permission。Account Activity／Insights／Reserve 繼續 unsupported，沒有 stats／API analytics fallback。
+
+M2B detailed preview 是 ephemeral evidence，不是永久專案依賴；不保存 private command、settings bytes／fingerprints 或 helper test artifacts。未來有正常 authenticated eligible session 時可獨立回到 M2B，無須推翻 M3；synthetic pass 不構成 live delivery、account、notification、manual UI 或 distribution 證據。
+
+M3 最終驗證：focused 60 passed，最終 generation lifecycle 38 passed；全部 Claude／capability foundation 123 passed；scoped 234 tests 為 233 passed／1 expected skip；full deterministic XCTest 599 tests 為 592 passed／0 failed／7 expected opt-in skips。Clean Debug／Release build 均成功，localization／version/build 無變更。最終 full run 有 2 筆既有類型 QoS priority-inversion warnings（較早 run 為 3 筆），build 各有 AppIntents metadata extraction skipped 工具警告，未為消除警告修改 QoS。詳細限制與驗證分類見 foundation §20；M4 capability UI 尚未開始。
 
 ### 優先方案：有文件的 status-line JSON 與 opt-in bridge
 
@@ -289,7 +309,7 @@ Claude Code 會在相關 session event 後啟動已設定的 status-line command
 
 Milestone 3 必須設計明確的設定與復原流程。QuotaMew 不得靜默取代既有 `statusLine.command`。可以產生供現有 script 整合的說明，或在顯示完整設定差異並保留可復原備份後，才安裝 wrapper。
 
-目前已實作的 `ClaudeProvider` 只讀 legacy QuotaPulse-owned、`schemaVersion: 1` 的 `usage-v1.json`。`ClaudeSnapshotReader` 將輸入限制為 16 KiB，先查 schema envelope，再驗證自有 DTO。以 pinned directory descriptors + openat／O_NOFOLLOW 拒絕祖先與 leaf symlink，O_NONBLOCK + regular-file gate 排除 FIFO；檔案須同 effective UID，不能 group／other writable。讀取前後 size／mtime／metadata 變更拒絕，atomic rename 後已開啟的 reader 仍讀原 inode；所有路徑關閉 handle。EACCES／EPERM 獨立為 permissionDenied；missing 為 awaitingSource／notConfigured，未知 I/O 失敗不猜 auth／network state。沿用 capturedAt，不讀取 `~/.claude`、`~/.claude.json`、transcripts、history、stats 或 credentials。Future bridge 的目錄 0700／檔案 0600、writer authenticity 與 generation fencing 尚未實作；v1 reader 不把既有安全的 0644 檔案冒充 bridge installation 證據。完整契約見 [Claude Provider Foundation](docs/CLAUDE_PROVIDER_FOUNDATION.md)。
+目前已實作的 `ClaudeProvider` 只讀 legacy QuotaPulse-owned、`schemaVersion: 1` 的 `usage-v1.json`。`ClaudeSnapshotReader` 將輸入限制為 16 KiB，先查 schema envelope，再驗證自有 DTO。以 pinned directory descriptors + openat／O_NOFOLLOW 拒絕祖先與 leaf symlink，O_NONBLOCK + regular-file gate 排除 FIFO；檔案須同 effective UID，不能 group／other writable。讀取前後 size／mtime／ctime／metadata 變更拒絕，atomic rename 後已開啟的 reader 仍讀原 inode；M3 provider 再以 current-path generation fence 拒絕舊來源 publication。所有路徑關閉 handle。EACCES／EPERM 獨立為 permissionDenied；initial missing 為 awaitingSource／notConfigured，曾存在的來源 ENOENT 為 sourceUnavailable；未知 I/O 失敗不猜 auth／network state。沿用 capturedAt，不讀取 `~/.claude`、`~/.claude.json`、transcripts、history、stats 或 credentials。M2A writer 已實作目錄 0700／檔案 0600 與 atomic replacement，但沒有啟用 real bridge；v1 reader 不把既有安全的 0644 檔案冒充 bridge installation 證據，也不聲稱可對抗 same-UID malicious writer。完整契約見 [Claude Provider Foundation](docs/CLAUDE_PROVIDER_FOUNDATION.md)。
 
 早期探索只確認 npm package `1.0.43`；2026-10-05 重新檢查另找到 native `2.1.246`，但其唯讀 auth 狀態未登入，因此仍沒有本機 live quota 驗證。user settings 已有 status-line command，研究未讀取其值或修改設定。版本至少具有欄位只是必要條件，不能取代實際 delivery／freshness 驗證。
 

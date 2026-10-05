@@ -635,3 +635,94 @@ Clean App logs／derived data 為 `/private/tmp/quotamew-m2a-clean-debug*`、`/p
 4. 經 user-approved reversible setup 驗證 original statusLine exact rollback、conflict handling、reference cleanup；不以刪除 statusLine 取代還原。
 5. 個人 snapshot安全 metadata、passive observedAt、duplicate event／missing／idle expiry／failure behavior與 App reader interoperability。不能由 generation 推論 account/reset continuity；M3/M4 仍需分開驗收。
 6. Production resource profiling與 Developer ID/notarization 為另外的 gates；M5 notifications 與 Activity/Insights/Reserve 不由 M2B 自動授權或開啟。
+
+## 20. M3 — Provider／source lifecycle（2026-10-05）
+
+本節為目前 checkpoint，優先於前文歷史階段的「M2B／M3 not started」。所有 lifecycle evidence 都使用 synthetic deterministic sources，不啟用 real bridge。
+
+### 20.1 Preflight 與 M2B deferred state
+
+| 項目 | 記錄 |
+| --- | --- |
+| Starting branch | `feat/claude-provider-foundation` |
+| Exact starting SHA | `1457f6b2e14fd58e75acb74de5858d54d559f3ae` |
+| Working tree | 開始時 clean |
+| Remote | `git fetch origin` 後 local branch = remote branch，均為 starting SHA |
+| M0／M1／M2A commits | `e8e0152`、`f56a4de`、`987dd08`、`279a02f`、`1457f6b` 在本分支歷史中 |
+| origin/main | `924df240b0311bb82c261692beae18204d8b94f7`，本次 fetch 未前進；未 rebase |
+| M2A | COMPLETE |
+| M2B technical preview | COMPLETE（本輪接受已提供的 checkpoint；不要求保留 detailed preview artifact） |
+| M2B live acceptance | DEFERRED / ENVIRONMENT BLOCKED：authenticated eligible Claude session 尚不可用，缺少正常 session 自然交付官方 status-line rate_limits 的 live evidence |
+
+M2B **不是 failed**，不代表 bridge failure、provider failure 或 unsupported contract。不得要求為測試購買、登入或建立 Claude session。Detailed preview report 屬於 ephemeral `.build` evidence，不 commit、不成為 permanent project state；本節不複製 private command、settings bytes、preimage／postimage fingerprints、private helper artifacts 或帳號細節。
+
+### 20.2 最小模型與 publication policy
+
+M3 不另造一整套 source enum；沿用 `ProviderCapabilities` 的支援契約、`ProviderRuntimeAvailability` 的 typed reasons，新增至 normalized `ProviderState` 的 runtime availability 與既有 optional snapshot 分開表達。Support conditional ≠ source exists ≠ fresh published data；runtime available 只代表本次可用 source observation，不是所有 capabilities 自動可用。
+
+| Source／lifecycle event | Status／runtime | Current snapshot |
+| --- | --- | --- |
+| Enabled，首次無檔／bridge 未產生 snapshot | notConfigured／awaitingSource | nil；不猜 auth／network／零額度，不啟動 setup |
+| Valid five-hour only／seven-day only／both | available／available | 只包含 validated windows；missing window 不補 0、不沿用舊窗 |
+| Both windows absent／empty | usageUnavailable／awaitingSource | nil；保持 M1/M2 conservative no-quota policy |
+| CapturedAt age >15m | stale／stale | nil；adapter 歷史樣本不進 current publication |
+| 任一 reported resetAt <= now | stale／stale | 整份 nil；包含一窗 expired、另一窗 otherwise valid |
+| Malformed／oversized／invalid values | refreshFailed／invalidData | nil；不把 corruption 分類成 network outage |
+| Unsupported schema／Claude version | refreshFailed／unsupportedSchema 或 unsupportedVersion | nil |
+| Missing／malformed version | refreshFailed／unknown | nil；不假稱 upstream unsupported |
+| EACCES／EPERM | refreshFailed／permissionDenied | nil；暫時存取問題可由後續有效 read 恢復 |
+| 其他不可讀／未知 I/O | refreshFailed／providerError | nil；不猜移除或 logout |
+| 曾存在的檔案／bridge directory 移除（ENOENT） | notConfigured／sourceUnavailable | nil；與 initial awaitingSource 區分 |
+| Pinned source 與 current path generation 不同 | refreshFailed／sourceUnavailable | nil；下一輪重新驗證最新來源 |
+| Provider disabled | disabled | nil；不刪 disk snapshot 或使用者設定 |
+| Re-enabled | loading，重新 bounded read | 不信任前次 in-memory quota |
+
+Stale 選 **B：清除目前額度呈現**，不是 silent last-known fallback。`capturedAt` 保持 local observedAt，exact 15-minute boundary 依 M1 為仍可用，>15-minute stale；reading same file／changing mtime 不刷新年齡。Invalid replacement A→B 清除 A；B 不 renew A freshness。Helper 收到 missing／invalid event 不寫 replacement 的 M2A policy 沒變：若 disk A 仍存在，reader 只依 A 原 capture/reset 驗證，無從推斷未寫入的上游事件或帳號切換。
+
+### 20.3 Generation、disable／re-enable、continuity
+
+- `ClaudeProvider` 是 actor；每次 fetch 取得 bounded process-local read sequence。較晚的 read 已開始後，舊 completion（success 或 error）一律不能覆蓋它。這處理直接重疊的 adapter calls，不取代 application refresh coalescing。
+- `readObservation()` 帶 M2A device／inode／ctime marker；同次 fetch 發布前 `currentGeneration()` 透過 no-follow bounded metadata open 再檢查 current path。Reader 也比較 read 前後 size／mtime／ctime，拒絕 in-place mutation。所有 handles 以 defer 關閉；沒有 watcher、persistent descriptor 或 background source task。
+- Marker 只比 equality，不用 inode 數值猜時間排序；不序列化，不作 account／reset-cycle identity，不 renew observedAt。不帶 filesystem marker 的 document-only fixture仍由 fetch sequence／AppModel guard 保護。
+- AppModel 已有整輪 `refreshGeneration` 與 provider enablement `providerLifecycleGenerations`，因此不新增 provider-specific enable/disable counter。停用增加既有 generation、立即清 publication，late refresh 不得 republish；重新啟用先清 in-memory values，由既有單一 follow-up refresh 重讀驗證。
+- 全部 provider 停用時取消共用 scheduled work；仍有其他 provider 時保留既有 application refresh。已開始的 bounded read 可收尾，晚到結果丟棄。Claude adapter 不擁有 child process、timer、watcher、長期 Task 或 cache。
+- Account continuity 永遠 unknown；absence／replacement 不證明 logout、switch 或 same account。沒有 persistent same-account baseline、cross-source cycle claim、completed-reset inference。
+- Reset timestamp 是 display data；到期不設 used=0、不建立下一期、不 advance resetAt、不宣稱 reset completed。必須有 future valid source observation 才能提供新 quota。
+
+### 20.4 Cache、schedule、startup、notification／UI gates
+
+Claude 沿用 M0 `retainsUnavailableQuotaSample == false` 並強化 stale/current publication：awaiting、malformed、unsupported、permission denied、missing、disable 與 stale 都清 current quota；loading 不借用前次 Claude snapshot。Codex failure／disabled／loading cache policy 未變。AppModel 在 completion time 再檢查 expiry，避免 sample 在其他 provider work 期間過期。
+
+Manual／background application refresh 只讀 latest passive file；RefreshCoordinator 仍共用一個 task、UsageService 仍 sequential。既有 application schedule 以 normal interval 與 Claude capture/reset expiry 的較早 deadline 排程，沒有新增獨立 timer／polling loop。Stale／no source 不會安裝 bridge或建立新 freshness；正常 application background refresh 仍依既有 cadence。Visible pure projections 同樣依 now 清除已過期 Claude數值；無法即時偵測最後檢查之後的外部 file replacement，會在下一次 application refresh 檢查。Shared sleeper tolerance／sleep-wake 不構成精準秒級 expiry delivery。
+
+Startup enabled + missing／fresh／stale／invalid 各走同一 read contract；disabled + source exists／missing 完全不讀。Malformed→valid、stale→valid、missing→valid、permissionDenied→valid 與 disabled→enabled→valid 可不重啟恢復。沒有 Claude settings scanner/writer、auth call 或 real bridge activation。
+
+Notification support 在 M5 前仍 unsupported。啟動、provider transition／source evaluation 會清除 gated Claude reminder dedup與 completed-reset baseline；沿用 provider-scoped cleanup 移除 pending approaching／completed requests，destructive point 重新查目前 capability/enablement。即使 fresh values + future reset，也不建立新 request或請求 notification permission。Account Activity／Insights／Reserve 仍 unsupported，沒有 local stats、API analytics 或 placeholder zeros。
+
+M4 visual redesign 尚未開始。唯一 correctness adjustment 是既有 Claude stale presentation 不再顯示數值，以既有 Stale／Usage may be out of date／Usage data unavailable／Experimental localized keys 呈現；選單列與 windows projection 也不呈現 expired quota。沒有 layout、localization catalog、version/build、website 或 release changes。本輪不宣稱 light/dark／keyboard／VoiceOver 的人工 UI acceptance。
+
+### 20.5 Validation 與 live evidence 邊界
+
+新增 deterministic `ClaudeSourceLifecycleTests`，涵蓋 initial／partial windows、age/reset stale／same read、replacement／removal／recovery、controlled late async completion、disable／re-enable、startup、coalescing、generation/account separation、notification capability與 render-time expiry。Reader 新增 descriptor-close tests；NotificationService 新增 gated Claude pending／baseline清除與 fresh quota 不通知 tests。所有來源為 supplied DTO或 generic project-owned ephemeral test file；沒有私人 paths/payload/settings evidence。
+
+| Final validation | Result |
+| --- | --- |
+| Focused lifecycle／reader／Claude notification safety | **60 passed／0 failed／0 skipped** |
+| Final source-generation lifecycle | **38 passed／0 failed／0 skipped**；舊 success／failure race fixtures 明確攜帶 typed file-generation marker |
+| All Claude／capability foundation | **123 passed／0 failed／0 skipped**；包含於下列 scoped run，full result tree 亦確認全部 class counts |
+| Scoped Claude + AppModel／refresh／notification／presentation | **234 tests：233 passed／0 failed／1 expected live-notification skip** |
+| Full deterministic XCTest | **599 tests：592 passed／0 failed／7 expected opt-in skips**；xcresult summary 確認非零 executed count |
+| Full expected skips | ActivityServiceLive、ActivityModelLive、ActivityWindowLive、CodexProvider live、CodexTokenActivitySource live、NotificationService live delivery、bounded synthetic reconnect resource probe |
+| Runtime warnings | 最終 current-source full run **2 QoS priority-inversion warnings**；較早 full run 為 3 筆，focused/scoped 無 runtime warning。不為靜音修改 QoS |
+| Clean Debug／Release | 各使用獨立 derived data，clean build **exit 0**，無 compiler error；各有一筆 AppIntents metadata extraction skipped（無 AppIntents.framework dependency）build-tool warning，與 QoS 分開記錄 |
+| git diff --check | **passed** |
+| Test additions | **43 new tests**：38 source lifecycle、2 reader resource、3 notification safety；既有 expired-source assertion 更新為 current snapshot cleared |
+| Localization／metadata | localization catalogs、Xcode project、version/build 均無 diff；沒有 M4 layout redesign |
+
+Final xcresults 與 clean-build logs 使用 generic project-owned ephemeral M3 test categories，皆在 repository 外，不 commit。第一輪新測試編譯曾因捕捉 XCTest `self` 進 Sendable clock closure 被拒絕；改為 capture immutable Date，最終 runs 如上全數通過。沒有把測試 fixture或 cancellation checks 當 production performance／manual UI proof。
+
+**M0 COMPLETE／M1 COMPLETE／M2A COMPLETE／M2B LIVE ACCEPTANCE DEFERRED／M3 COMPLETE（synthetic）**。Synthetic pass 不更新 M2B live acceptance。未來正常 eligible authenticated session 的 passive delivery、actual renderer compatibility、user-authorized reversible setup／rollback仍屬 M2B，production performance／signing／notarization亦為獨立 gates。M3 不要求這些 live evidence 才能驗證本機 lifecycle。
+
+下一步 M4 可根據 typed runtime／capability／publication 三層狀態規劃 capability UI；保留 Experimental／Unverified、source waiting/stale/unavailable 與 unknown continuity 邊界，不將 UI 工作授權解讀成 bridge activation／notifications／Activity 開放。
+
+**CLAUDE M3 COMPLETE — READY FOR CAPABILITY UI**。
