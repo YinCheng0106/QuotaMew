@@ -726,3 +726,92 @@ Final xcresults 與 clean-build logs 使用 generic project-owned ephemeral M3 t
 下一步 M4 可根據 typed runtime／capability／publication 三層狀態規劃 capability UI；保留 Experimental／Unverified、source waiting/stale/unavailable 與 unknown continuity 邊界，不將 UI 工作授權解讀成 bridge activation／notifications／Activity 開放。
 
 **CLAUDE M3 COMPLETE — READY FOR CAPABILITY UI**。
+
+## 21. M4 — Capability-driven UI（2026-10-15）
+
+### 21.1 Preflight 與授權例外
+
+- 分支 `feat/claude-provider-foundation`，起始工作目錄乾淨，HEAD `235e542f8fa44ffcbd178d0ffdf4ffc6f5d773f3`。
+- Fetch 後 origin/main `924df240b0311bb82c261692beae18204d8b94f7`；本機相對 main ahead 7／behind 0。
+- Remote feature `1457f6b2e14fd58e75acb74de5858d54d559f3ae`；本機 ahead 2／behind 0，差異為預期的 `36fbe90`、`235e542`。使用者明確核准以目前本機 HEAD 繼續、不推送，作為 remote-equality preflight 例外。不 rebase、不改 branch／version／build。
+- M0／M1／M2A／M3 implementation 已確認；M2B live acceptance 仍 DEFERRED / ENVIRONMENT BLOCKED。這是開發驗證限制，不是產品 authentication warning。
+
+### 21.2 UI surface audit 與 conditional 分類
+
+| Surface | M4 決策 |
+| --- | --- |
+| Dashboard／ProviderStateView | typed runtime reason → 安全產品文案；provider enabled 不代表已取得額度；停用沿用 Dashboard 隱藏、Settings 可重新啟用 |
+| Provider card／accessibility | Claude header 固定 Experimental / Unverified；支援標籤可換行，狀態以文字與圖示表達，不只依顏色；Claude 使用中性狀態色 |
+| Settings Providers | 開關、conditional source 說明、目前狀態與 unsupported features 說明分開；無 setup installer 或假控制項 |
+| Onboarding | Claude 使用相同 runtime presentation，避免 stale → Configured 被理解為目前 quota 可用；通知適用範圍由 capability 產生 |
+| Status item／provider pin | 明確 pin 不 fallback；fresh partial window 保持各自身份；無值用 `—`，沒有 0／100% 或假倒數 |
+| Menu-bar quota Settings | capability 決定 Reserve option；不支援的既有 Reserve preference 不被偷偷覆寫，提供文字與明確改選動作 |
+| Right-click／window route | 現有 Account Activity 是全 App 的 Codex 入口，與 quota pin 獨立；menu 建立與 window show 都檢查 activity provider capability |
+| Account Activity Settings | 只有 capability 支援的 activity model 才提供 consent section；無 Claude Activity placeholders；現有 store 仍拒絕 Claude enablement |
+| Commands | 無獨立 SwiftUI Commands／Claude launch route；現有 Activity refresh Command-R 僅在已支援的視窗中，保留原行為 |
+| Insights | 需要 accountActivity 和 activityInsights 兩種支援；Codex query／period semantics 不改 |
+| Reserve | contract gate 加入辨識與 menu-bar projection；不新增 Claude credit／overage 類型 |
+| Notifications | 保留全域偏好與 Codex 排程，依能力明示適用 provider；Claude 既有 scheduling gate 不改、不新增 provider preference |
+| Diagnostics | 顯示 Claude verification label 與目前安全 quota 狀態；不新增 path、command、fingerprint、payload、settings 或 auth 欄位；copy report 原 allowlist 不擴張 |
+
+Conditional 分類：
+
+- **A branding**：ProviderID display name／icon、Claude verification label 與個別 Settings row 身份保留；verification 文案集中於 `ProviderInterfacePresentation`，不由 available 推論 Verified。
+- **B provider semantics**：Codex runtime-not-detected／runtime-launch copy、Codex regular/reserve alias identity、Claude M3 expiry／source lifecycle／account continuity保留，不廣泛 refactor。
+- **C capability logic**：reserve visibility 原 `.codex` guard 改用 reserveBucket；新增 Account Activity／Insights／notifications／resetTimeDisplay／quota visibility gate，來源一律為 M0 capabilities。原 Claude stale branch 使用既有 retainsUnavailableQuotaSample policy；Claude notConfigured 特例由 typed source presentation 取代。
+- **D compatibility**：SettingsStore 的各 provider persisted keys、ActivityService 的 Codex setter、NotificationService 的舊 Claude pending/baseline cleanup、onboarding 的既有 Codex diagnostic adapter 保留。它們不是 UI feature table。
+
+### 21.3 Support／runtime／enablement
+
+`ProviderCapabilities.offers` 只回覆 supported／conditional contract 的介面資格，不考慮來源或 consent。`ProviderCapabilityAssessment.isUsable` 仍另外要求 runtime available 與 provider／feature enablement。UI 沒有把三者合併為 Connected。
+
+Settings 開關只控制既有 provider enablement；下方說明來源必須相容且最新，啟用不會自動設定來源。Experimental / Unverified 在 fresh、stale、awaiting、invalid、unavailable、disabled 都保留。正常 Dashboard 不重複朗讀 unsupported features 清單；該說明僅在 Settings details。
+
+### 21.4 Claude product states 與本地化
+
+| Runtime／enablement | English | 臺灣繁中 | Quota publication |
+| --- | --- | --- | --- |
+| disabled | Provider disabled | 提供者已停用 | Dashboard 隱藏；Settings 保留支援說明 |
+| awaitingSource | Awaiting quota source | 等待額度來源 | 無數值；說明尚未收到相容本機來源，App 尚無來源設定功能 |
+| fresh valid | Usage available | 可取得使用量 | 只顯示實際存在的 5-hour／Weekly window；synthetic used 42／18，remaining 58／82 |
+| stale | Quota data is out of date | 額度資料已過期 | 隱藏先前數值，等待最新額度 |
+| unsupportedVersion／unsupportedSchema | Quota source needs an update | 額度來源需要更新 | 版本／格式不支援，不露出內部 schema 名稱 |
+| invalidData | Quota source could not be read | 無法讀取額度來源 | 等待有效資料，不顯示舊值 |
+| sourceUnavailable／permissionDenied 等 | Quota source unavailable | 額度來源無法使用 | 目前無法讀取，不顯示舊值；無 ENOENT／EACCES 等內部資訊 |
+
+登入文案僅對 typed `.notAuthenticated` runtime evidence，沒有由 M2B deferred 推論。支援文案為「額度顯示需要相容且最新的本機來源。啟用提供者不會自動設定來源。」unsupported 說明為「目前尚不支援帳號活動、活動洞察、Reserve 與額度重設通知。」通知頁依能力產生「額度重設通知適用於：Codex」。完整新增字串 EN／zh-Hant 對應由 parity test 驗證。
+
+**不提供 Set Up 按鈕**：沒有可交付的啟用流程時，資訊說明比 disabled 假動作清楚。無設定讀寫、statusLine composition activation、rollback artifact、private renderer invocation、Claude auth request 或 real snapshot。
+
+### 21.5 Deterministic fixtures、accessibility 與 synthetic review
+
+DEBUG `ClaudeInterfaceFixture` 有 awaiting、five-hour only、seven-day only、both、stale、invalid、unsupported、unavailable、disabled 共 9 種，僅供 preview/tests；不接入 production assembly。新增測試涵蓋 feature visibility、assessment 維度、menu-bar pin／partial windows／Reserve gate、unsupported window launch、Insights gate、Settings enablement與安全本地化 accessibility descriptions。
+
+合成 native view matrix 包含 EN／zh-Hant-TW × light／dark × 348／420／560／760 pt。348 是額外檢查，涵蓋原 Dashboard 348 pt 的窄幅；原 Settings 500 pt、onboarding 600 pt 最小尺寸不增加。矩陣包含真正 provider card、Settings toggle 與共用 capability details；這是內容與換行檢查，不宣稱整個原生 Settings／onboarding 視窗每個控制項的人工操作已驗收。
+
+初版 `ImageRenderer` 無法繪製原生 progress control；第二版超高 NSWindow cache 有裁切，因此兩批不當作 final visual evidence。最終逐狀態建立一般高度的 NSHostingView／NSWindow，擷取 native bitmap；不以 renderer artifact 改寫 production UI。
+
+VoiceOver 的完整文字狀態與語系由 deterministic semantics tests 檢查；**實際 VoiceOver 逐項導覽、焦點與朗讀仍需人工驗收**。本輪不啟動 VoiceOver 改動使用者系統狀態；也不宣稱 real Claude live UI acceptance。
+
+### 21.6 Validation／交付邊界
+
+Final gate results 在本節後續驗證表記錄。所有 XCTest 使用 fake／synthetic sources；原有 live checks 維持 opt-in。local commits 不推送；不改 Claude settings／credentials／renderer、不啟用 Claude notifications、不新增 Activity／Insights／Reserve，不變更 version／build。
+
+| Final gate | 結果 |
+| --- | --- |
+| Targeted capability／runtime／accessibility／localization | **20 passed／0 failed／0 skipped**；`/private/tmp/quotamew-m4-acceptance.xcresult`，final full run 亦包含同 20 項及 exact 15-minute boundary assertion |
+| All Claude／foundation | **123 passed／0 failed／0 skipped**，`quotamew-m4-foundation-activity.xcresult` 與 final full tree 均確認 |
+| Account Activity／Insights／shared transport | **130 passed／0 failed／4 expected opt-in skips**；包含 scoped regression 與 final full run |
+| Full deterministic XCTest | **608 total：601 passed／0 failed／7 expected opt-in skips**；`/private/tmp/quotamew-m4-complete.xcresult`，xcresulttool summary 及 test tree 確認非零 executed count |
+| Expected opt-in skips | Codex provider live、Codex activity adapter／service／model／window live、development notification live、bounded synthetic reconnect resource opt-in；沒有執行 live Claude |
+| QoS | Final full run **1** priority-inversion runtime warning；較早 full runs 2／3 筆，scoped foundation/activity 1 筆；targeted UI 無。未修改 QoS 或 transport |
+| Clean Debug | **BUILD SUCCEEDED，exit 0**；`/private/tmp/quotamew-m4-debug-final.log`，獨立 derived data |
+| Clean Release | **BUILD SUCCEEDED，exit 0**；`/private/tmp/quotamew-m4-release-final.log`，獨立 derived data |
+| Build-tool warnings | Debug／Release 各 1 筆 AppIntents metadata extraction skipped（無 AppIntents.framework dependency）；無 Swift compiler warning/error，與 QoS 分開記錄 |
+| String Catalog | JSON／unique keys／non-empty string units 驗證通過（296 keys）；新增 23 組 EN／zh-Hant parity tests 通過；Debug／Release catalog compilation 通過 |
+| Native visual evidence | **144** individual synthetic images：9 states × 2 locales × 2 appearances × 4 widths；`/private/tmp/quotamew-m4-native-final/`；另以 contact sheets 檢視要求的 awaiting／fresh／stale／disabled 在 420／560／760 的所有語系與 appearance 組合，無文字裁切或重疊 |
+| Accessibility | 有完整可本地化 state text、非 color-only semantics、無 raw enum/key/path；實際 VoiceOver 導覽／朗讀與鍵盤完整互動仍需人工驗收，不以 string 或 native bitmap tests 取代 |
+| Scope／metadata | Xcode project、Info.plist、version 0.3.0／build 6 未變；Claude settings 完全未存取／修改，無 activation／renderer／real snapshot／auth；public README 支援宣稱未提升 |
+| Hygiene | `git diff --check` 通過；來源、測試、String Catalog、本文與 ARCHITECTURE.md 分組 local commits；無 push／rebase／release |
+
+M4 capability UI implementation／deterministic gates 完成。**CLAUDE M4 COMPLETE — MANUAL ACCESSIBILITY ACCEPTANCE REMAINS**。下一步是以這些合成狀態做產品人工驗收，特別是 VoiceOver 導覽及 Settings／onboarding 鍵盤操作。M2B 在正常 eligible session 自然可用、且另有明確授權後才恢復；M5 notifications 仍為獨立 gate，不能從 M4 自動開啟。

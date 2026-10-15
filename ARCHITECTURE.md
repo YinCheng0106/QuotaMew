@@ -285,6 +285,21 @@ M2B detailed preview 是 ephemeral evidence，不是永久專案依賴；不保�
 
 M3 最終驗證：focused 60 passed，最終 generation lifecycle 38 passed；全部 Claude／capability foundation 123 passed；scoped 234 tests 為 233 passed／1 expected skip；full deterministic XCTest 599 tests 為 592 passed／0 failed／7 expected opt-in skips。Clean Debug／Release build 均成功，localization／version/build 無變更。最終 full run 有 2 筆既有類型 QoS priority-inversion warnings（較早 run 為 3 筆），build 各有 AppIntents metadata extraction skipped 工具警告，未為消除警告修改 QoS。詳細限制與驗證分類見 foundation §20；M4 capability UI 尚未開始。
 
+### M4 — Capability-driven UI（2026-10-15，synthetic only）
+
+本節是目前 UI policy，優先於下方歷史 `notConfigured`／setup 描述；不提升 Claude 的 **Experimental / Unverified** 狀態，M2B live acceptance 仍 **DEFERRED / ENVIRONMENT BLOCKED**。
+
+- `ProviderCapabilities.offers(_:)` 只決定 contract-level 入口；supported／conditional 可以提供介面，但不代表啟用、目前可讀或資料新鮮。`ProviderInterfacePresentation` 統一入口與產品文案；不在各 View 複製 provider feature table。
+- Dashboard／Settings／onboarding／diagnostics 分開呈現支援說明、provider 開關與 `ProviderState.runtimeAvailability`。沒有通用 Connected 綠燈，也不由開關推論來源已設定。Claude 的等待、過期、格式不支援、無效與不可讀採中性文案；只有 typed runtime evidence 才可呈現登入需求，開發者沒有測試帳號不進產品狀態。
+- Claude 新鮮的部分或雙視窗僅呈現已發布數值；stale／unavailable 不重建最後數值。停用的 provider 沿用既有 Dashboard 隱藏 policy，Settings 保留開關與支援資訊。
+- Activity／Insights／Reserve／notifications 入口依 capabilities。Claude 沒有 placeholders 或對稱的 disabled preferences；Settings 用一段簡短說明列出目前不支援的功能。現有全 App Account Activity 選單仍導向獨立 Codex model，不跟隨 quota pin；menu 與 window launch 邊界都檢查 activity provider 的 capability。Insights 還需 accountActivity 支援。
+- 明確 Claude pin 不切換 Codex，無可發布值時沿用 `—`。不提供 Claude Reserve；如果舊偏好仍指定 Reserve，保留偏好並說明，讓使用者明確改選 5-hour／Weekly。Codex 的 reserve alias／regular-window identity、百分比、通知與 Activity 計算不變。
+- Notifications 保留全域偏好與原排程；Settings／onboarding 顯示由 capability 推導的適用 provider 名稱，目前只有 Codex。既有 NotificationService capability gate 保持 Claude 不可排程。
+- 不提供假裝可操作的 Set Up 按鈕。QuotaMew 尚未提供來源啟用功能，M4 不安裝／執行 helper、不讀寫 Claude settings、不製作 real snapshot。所有預覽值在 DEBUG synthetic fixtures 中，沒有 production fixture injection。
+- 英文／臺灣繁中 state copy、文字 accessibility semantics、原生視圖合成矩陣與 XCTest 僅是 capability UI evidence。實際 VoiceOver 操作、真實 Claude passive delivery 與 live UI acceptance 各自獨立；M4 不代替 M2B。
+
+完整 surface audit、狀態文案、驗證結果與限制見 `docs/CLAUDE_PROVIDER_FOUNDATION.md` 第 21 節。
+
 ### 優先方案：有文件的 status-line JSON 與 opt-in bridge
 
 [Claude Code 官方 status-line 文件](https://code.claude.com/docs/en/statusline) 定義：
