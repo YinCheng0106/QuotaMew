@@ -230,13 +230,13 @@ final class ClaudeSourceLifecycleTests: XCTestCase {
         XCTAssertNil(model.providerStates.first?.snapshot)
     }
 
-    func testClaudeStalePresentationUsesExistingLocalizedKeysAndNoCurrentWindows() async {
+    func testClaudeStalePresentationUsesLocalizedSourceStateAndNoCurrentWindows() async {
         let state = await refresh(LifecycleClaudeReader(.success(document(age: 901))))
         for locale in [Locale(identifier: "en"), Locale(identifier: "zh-Hant")] {
             let presentation = ProviderStatePresentation(state: state, now: date, locale: locale)
             XCTAssertEqual(presentation.kind, .stale)
-            XCTAssertEqual(presentation.badgeLabel, AppLocalization.string("Stale", locale: locale))
-            XCTAssertEqual(presentation.supportLabel, AppLocalization.string("Experimental", locale: locale))
+            XCTAssertEqual(presentation.badgeLabel, AppLocalization.string("Out of date", locale: locale))
+            XCTAssertEqual(presentation.supportLabel, AppLocalization.string("Experimental / Unverified", locale: locale))
             XCTAssertTrue(ProviderWindowsPresentation(state: state, now: date).regularWindows.isEmpty)
         }
     }

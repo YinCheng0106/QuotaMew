@@ -19,6 +19,10 @@ struct ProviderStatePresentation: Equatable {
     let supportLabel: String?
     let showsStatusMessage: Bool
 
+    var accessibilityDescription: String {
+        [supportLabel, title, detail].compactMap { $0 }.joined(separator: ". ")
+    }
+
     init(
         state: ProviderState,
         now: Date = .now,
@@ -27,15 +31,25 @@ struct ProviderStatePresentation: Equatable {
     ) {
         let state = state.currentPublication(at: now)
         let hasUsage = state.snapshot?.windows.isEmpty == false
-        let isSnapshotOld = state.snapshot.map {
+        let isSnapshotOld = state.providerID.capabilities.retainsUnavailableQuotaSample && state.snapshot.map {
             now.timeIntervalSince($0.capturedAt) >= staleInterval
         } ?? false
-        let supportLabel = state.providerID == .claude
-            ? AppLocalization.string("Experimental", locale: locale)
-            : nil
+        let supportLabel = ProviderInterfacePresentation(providerID: state.providerID).supportLabel(locale: locale)
 
         func localized(_ value: String.LocalizationValue) -> String {
             AppLocalization.string(value, locale: locale)
+        }
+
+        // Conditional quota sources publish typed lifecycle evidence. Disabled/loading remain
+        // independent user/action states; a development live-test blocker is never input here.
+        if state.providerID.capabilities.support(for: .quota) == .conditional,
+           state.status != .disabled, state.status != .loading,
+           let source = QuotaSourcePresentation(state: state, locale: locale) {
+            self.init(kind: source.isStale ? .stale : .unavailable,
+                      badgeLabel: source.badge, title: source.title, detail: source.detail,
+                      systemImageName: source.isStale ? "clock" : "minus.circle",
+                      supportLabel: supportLabel, showsStatusMessage: true)
+            return
         }
 
         switch state.status {
@@ -89,7 +103,7 @@ struct ProviderStatePresentation: Equatable {
                 supportLabel: supportLabel,
                 showsStatusMessage: true
             )
-        case .stale where state.providerID == .claude:
+        case .stale where !state.providerID.capabilities.retainsUnavailableQuotaSample:
             self.init(
                 kind: .stale,
                 badgeLabel: localized("Stale"),
@@ -123,9 +137,7 @@ struct ProviderStatePresentation: Equatable {
             self.init(
                 kind: .unavailable,
                 badgeLabel: localized("Not configured"),
-                title: state.providerID == .claude
-                    ? localized("Claude Code is not configured")
-                    : localized("Integration not configured"),
+                title: localized("Integration not configured"),
                 detail: localized("Quota snapshot setup is required."),
                 systemImageName: "gear.badge.questionmark",
                 supportLabel: supportLabel,
@@ -222,6 +234,59 @@ struct ProviderStatePresentation: Equatable {
     }
 }
 
+/// Safe, ordinary-language categories derived only from the normalized runtime state.
+struct QuotaSourcePresentation: Equatable {
+    let badge: String
+    let title: String
+    let detail: String
+    let isStale: Bool
+
+    init?(state: ProviderState, locale: Locale) {
+        let reason: ProviderRuntimeUnavailableReason
+        if case .unavailable(let value) = state.runtimeAvailability {
+            reason = value
+        } else if state.status == .notConfigured {
+            reason = .awaitingSource
+        } else if state.status == .stale {
+            reason = .stale
+        } else { return nil }
+
+        let titleKey: String.LocalizationValue
+        let detailKey: String.LocalizationValue
+        let badgeKey: String.LocalizationValue
+        isStale = reason == .stale
+        switch reason {
+        case .awaitingSource:
+            badgeKey = "Awaiting source"
+            titleKey = "Awaiting quota source"
+            detailKey = "No quota has been received from a compatible local source yet. Source setup is not available in QuotaMew yet."
+        case .stale:
+            badgeKey = "Out of date"
+            titleKey = "Quota data is out of date"
+            detailKey = "Previous values are hidden until up-to-date quota arrives."
+        case .unsupportedVersion, .unsupportedSchema:
+            badgeKey = "Source unsupported"
+            titleKey = "Quota source needs an update"
+            detailKey = "This source version or format is not supported. Current quota cannot be displayed."
+        case .invalidData:
+            badgeKey = "Source unreadable"
+            titleKey = "Quota source could not be read"
+            detailKey = "The source did not contain valid quota information. Waiting for a valid update."
+        case .notAuthenticated:
+            badgeKey = "Sign-in needed"
+            titleKey = "Quota source needs sign-in"
+            detailKey = "The source reports that sign-in is needed to provide quota."
+        case .notInstalled, .permissionDenied, .sourceUnavailable, .providerError, .continuityUnknown:
+            badgeKey = "Source unavailable"
+            titleKey = "Quota source unavailable"
+            detailKey = "Current quota cannot be read from the local source. No previous values are shown."
+        }
+        badge = AppLocalization.string(badgeKey, locale: locale)
+        title = AppLocalization.string(titleKey, locale: locale)
+        detail = AppLocalization.string(detailKey, locale: locale)
+    }
+}
+
 struct ProviderStateView: View {
     let presentation: ProviderStatePresentation
 
@@ -234,7 +299,7 @@ struct ProviderStateView: View {
                     .accessibilityHidden(true)
             } else {
                 Image(systemName: presentation.systemImageName)
-                    .foregroundStyle(presentation.kind.tint)
+                    .foregroundStyle(presentation.statusTint)
                     .frame(width: 16)
                     .accessibilityHidden(true)
             }

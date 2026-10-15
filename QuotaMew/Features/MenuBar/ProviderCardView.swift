@@ -5,9 +5,10 @@ struct ProviderCardView: View {
 
     let state: ProviderState
     let usagePresentationMode: UsagePresentationMode
+    var now: Date = .now
 
     private var presentation: ProviderStatePresentation {
-        ProviderStatePresentation(state: state, locale: locale)
+        ProviderStatePresentation(state: state, now: now, locale: locale)
     }
 
     var body: some View {
@@ -18,7 +19,7 @@ struct ProviderCardView: View {
                 lastUpdatedAt: state.lastUpdatedAt
             )
 
-            let windows = ProviderWindowsPresentation(state: state)
+            let windows = ProviderWindowsPresentation(state: state, now: now)
             ForEach(windows.regularWindows) { window in
                 UsageWindowRow(window: window, mode: usagePresentationMode, providerID: state.providerID)
             }
@@ -58,7 +59,7 @@ private struct ProviderHeaderView: View {
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 5) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(providerID.displayName)
                         .font(.headline)
                         .lineLimit(1)
@@ -70,7 +71,7 @@ private struct ProviderHeaderView: View {
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
                             .background(.quinary, in: .capsule)
-                            .fixedSize(horizontal: true, vertical: false)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .layoutPriority(1)
@@ -99,13 +100,19 @@ private struct ProviderHeaderView: View {
                     .font(.caption2.weight(.medium))
                     .fixedSize(horizontal: true, vertical: false)
             }
-            .foregroundStyle(presentation.kind.tint)
+            .foregroundStyle(presentation.statusTint)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .background(presentation.kind.tint.opacity(0.1), in: .capsule)
+            .background(presentation.statusTint.opacity(0.1), in: .capsule)
             .accessibilityElement(children: .combine)
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(presentation.accessibilityDescription)
     }
+}
+
+extension ProviderStatePresentation {
+    var statusTint: Color { supportLabel == nil ? kind.tint : .secondary }
 }
 
 extension ProviderStatePresentation.Kind {

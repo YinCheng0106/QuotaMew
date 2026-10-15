@@ -65,11 +65,13 @@ private struct OnboardingProvidersSection: View {
             OnboardingSectionHeading("Providers")
             OnboardingProviderRow(
                 providerID: .codex,
-                diagnostics: diagnostics(for: .codex)
+                diagnostics: diagnostics(for: .codex),
+                state: model.providerState(for: .codex)
             )
             OnboardingProviderRow(
                 providerID: .claude,
-                diagnostics: diagnostics(for: .claude)
+                diagnostics: diagnostics(for: .claude),
+                state: model.providerState(for: .claude)
             )
         }
         .accessibilityElement(children: .contain)
@@ -82,8 +84,10 @@ private struct OnboardingProvidersSection: View {
 }
 
 private struct OnboardingProviderRow: View {
+    @Environment(\.locale) private var locale
     let providerID: ProviderID
     let diagnostics: ProviderDiagnosticSnapshot?
+    let state: ProviderState?
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -95,8 +99,8 @@ private struct OnboardingProviderRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(providerID.displayName)
                     .font(.headline)
-                if providerID == .claude {
-                    Text("Experimental / Unverified")
+                if let label = ProviderInterfacePresentation(providerID: providerID).supportLabel(locale: locale) {
+                    Text(label)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -104,7 +108,11 @@ private struct OnboardingProviderRow: View {
 
             Spacer(minLength: 16)
 
-            if let diagnostics {
+            if let state, providerID.capabilities.support(for: .quota) == .conditional {
+                Text(ProviderStatePresentation(state: state, locale: locale).title)
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let diagnostics {
                 statusText(status(for: diagnostics))
                     .multilineTextAlignment(.trailing)
             } else {
@@ -265,6 +273,7 @@ private struct OnboardingNotificationsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             OnboardingSectionHeading("Notifications")
+            NotificationCapabilityDescription()
 
             switch model.notificationAuthorizationStatus {
             case .authorized where model.store.areNotificationsEnabled:

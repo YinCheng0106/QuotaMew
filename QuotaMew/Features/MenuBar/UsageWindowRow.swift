@@ -46,7 +46,7 @@ struct UsageWindowRow: View {
                     .accessibilityHidden(true)
             }
 
-            if !isCompact {
+            if !isCompact, providerID.capabilities.offers(.resetTimeDisplay) {
                 HStack {
                     Spacer()
                     if let resetAt = window.resetAt {

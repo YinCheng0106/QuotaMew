@@ -1,6 +1,397 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+  "Quota display requires a compatible, up-to-date local source. Enabling the provider does not set up that source.": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Quota display requires a compatible, up-to-date local source. Enabling the provider does not set up that source."
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "額度顯示需要相容且最新的本機來源。啟用提供者不會自動設定來源。"
+        }
+      }
+    }
+  },
+  "Quota display is supported.": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Quota display is supported."
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "支援額度顯示。"
+        }
+      }
+    }
+  },
+  "Account Activity, Activity Insights, Reserve, and reset notifications are not supported yet.": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Account Activity, Activity Insights, Reserve, and reset notifications are not supported yet."
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "目前尚不支援帳號活動、活動洞察、Reserve 與額度重設通知。"
+        }
+      }
+    }
+  },
+  "Awaiting source": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Awaiting source"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "等待來源"
+        }
+      }
+    }
+  },
+  "Awaiting quota source": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Awaiting quota source"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "等待額度來源"
+        }
+      }
+    }
+  },
+  "No quota has been received from a compatible local source yet. Source setup is not available in QuotaMew yet.": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "No quota has been received from a compatible local source yet. Source setup is not available in QuotaMew yet."
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "尚未收到相容本機來源提供的額度。QuotaMew 目前尚未提供來源設定功能。"
+        }
+      }
+    }
+  },
+  "Quota data is out of date": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Quota data is out of date"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "額度資料已過期"
+        }
+      }
+    }
+  },
+  "Previous values are hidden until up-to-date quota arrives.": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Previous values are hidden until up-to-date quota arrives."
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "收到最新額度前，會隱藏先前的數值。"
+        }
+      }
+    }
+  },
+  "Source unsupported": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Source unsupported"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "來源不相容"
+        }
+      }
+    }
+  },
+  "Quota source needs an update": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Quota source needs an update"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "額度來源需要更新"
+        }
+      }
+    }
+  },
+  "This source version or format is not supported. Current quota cannot be displayed.": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "This source version or format is not supported. Current quota cannot be displayed."
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "尚不支援這個來源的版本或格式，因此無法顯示目前額度。"
+        }
+      }
+    }
+  },
+  "Source unreadable": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Source unreadable"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "無法讀取來源"
+        }
+      }
+    }
+  },
+  "Quota source could not be read": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Quota source could not be read"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "無法讀取額度來源"
+        }
+      }
+    }
+  },
+  "The source did not contain valid quota information. Waiting for a valid update.": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "The source did not contain valid quota information. Waiting for a valid update."
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "來源未提供有效的額度資訊，正在等待有效資料。"
+        }
+      }
+    }
+  },
+  "Sign-in needed": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Sign-in needed"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "需要登入"
+        }
+      }
+    }
+  },
+  "Quota source needs sign-in": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Quota source needs sign-in"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "額度來源需要登入"
+        }
+      }
+    }
+  },
+  "The source reports that sign-in is needed to provide quota.": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "The source reports that sign-in is needed to provide quota."
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "來源回報需要登入才能提供額度。"
+        }
+      }
+    }
+  },
+  "Source unavailable": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Source unavailable"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "來源無法使用"
+        }
+      }
+    }
+  },
+  "Quota source unavailable": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Quota source unavailable"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "額度來源無法使用"
+        }
+      }
+    }
+  },
+  "Current quota cannot be read from the local source. No previous values are shown.": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Current quota cannot be read from the local source. No previous values are shown."
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "目前無法從本機來源讀取額度，因此不顯示先前的數值。"
+        }
+      }
+    }
+  },
+  "Reset notifications apply to: %@": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Reset notifications apply to: %@"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "額度重設通知適用於：%@"
+        }
+      }
+    }
+  },
+  "Overview shows the available 5-hour and Weekly quota together.": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Overview shows the available 5-hour and Weekly quota together."
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "總覽會同時顯示可用的 5 小時與每週額度。"
+        }
+      }
+    }
+  },
+  "The selected quota is not supported by this provider. Choose 5-hour or Weekly.": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "The selected quota is not supported by this provider. Choose 5-hour or Weekly."
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "這個提供者不支援目前選取的額度，請選擇 5 小時或每週額度。"
+        }
+      }
+    }
+  },
     "Activity Insights" : {
       "extractionState": "manual",
       "comment": "Activity Insights: provider-reported daily buckets only; no billing, quota, or productivity meaning.",

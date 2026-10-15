@@ -126,6 +126,15 @@ final class SettingsModel {
         pinnedProviderRawValue.flatMap(ProviderID.init(rawValue:))
     }
 
+    var offersPinnedProviderReserve: Bool {
+        if let pinnedProviderID { return pinnedProviderID.capabilities.offers(.reserveBucket) }
+        return pinnedProviderRawValue == nil && ProviderID.allCases.contains { $0.capabilities.offers(.reserveBucket) }
+    }
+
+    func providerState(for providerID: ProviderID) -> ProviderState? {
+        appModel.providerStates.first { $0.providerID == providerID }
+    }
+
     var menuBarPresentation: MenuBarPresentation {
         MenuBarPresentation(
             providerStates: appModel.providerStates,

@@ -42,6 +42,12 @@ struct ProviderCapabilityAssessment: Equatable, Sendable {
 struct ProviderCapabilities: Equatable, Sendable {
     let providerID: ProviderID
 
+    // Contract-level visibility only. This never establishes runtime availability or consent.
+    func offers(_ capability: ProviderCapability) -> Bool {
+        let support = support(for: capability)
+        return support == .supported || support == .conditional
+    }
+
     func support(for capability: ProviderCapability) -> ProviderCapabilitySupport {
         switch (providerID, capability) {
         case (.codex, .broadAuthDiagnostic): .unverified

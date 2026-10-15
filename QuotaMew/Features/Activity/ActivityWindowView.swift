@@ -31,7 +31,8 @@ struct ActivityWindowView: View {
 
                 switch model.state {
                 case .available(let projection):
-                    ActivityReportView(presentation: ActivityPresentation(projection: projection, period: period, locale: locale))
+                    ActivityReportView(presentation: ActivityPresentation(projection: projection, period: period, locale: locale,
+                                                                         providerID: model.providerID))
                 default:
                     ActivityEmptyView(status: status, isLoading: model.state == .loading,
                                       openSettings: openSettings, refresh: refresh)

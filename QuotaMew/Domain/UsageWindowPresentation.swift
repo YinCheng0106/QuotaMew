@@ -17,7 +17,7 @@ struct UsageWindowPresentation: Equatable, Sendable {
     }
 
     var isReserve: Bool {
-        guard providerID == .codex else { return false }
+        guard providerID.capabilities.offers(.reserveBucket) else { return false }
         // Existing Codex mapper emits codex.<dictionary-key-or-limitId>.<role>.
         // base_model_inference is observed runtime metadata; gpt-reserve is a known alias.
         return [
@@ -66,11 +66,12 @@ struct ProviderWindowsPresentation: Equatable, Sendable {
 
     init(state: ProviderState, now: Date = .now) {
         let state = state.currentPublication(at: now)
-        let windows = state.snapshot?.windows ?? []
+        let windows = state.providerID.capabilities.offers(.quota) ? state.snapshot?.windows ?? [] : []
         regularWindows = windows.filter {
             !UsageWindowPresentation(providerID: state.providerID, window: $0).isReserve
         }
         reserveWindows = windows.filter {
+            state.providerID.capabilities.offers(.reserveBucket) &&
             UsageWindowPresentation(providerID: state.providerID, window: $0).isReserve
         }
         // A full regular limit is evidence to make fallback information easier to find,

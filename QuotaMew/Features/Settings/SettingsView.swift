@@ -14,7 +14,7 @@ struct SettingsView: View {
                 showOnboarding: showOnboarding
             )
                 .tabItem { Label("General", systemImage: "gearshape") }
-            ProviderSettingsPage(model: model, activityModel: activityModel)
+            ProviderSettingsPage(model: model, appModel: appModel, activityModel: activityModel)
                 .tabItem { Label("Providers", systemImage: "rectangle.3.group") }
             NotificationSettingsPage(model: model, appModel: appModel)
                 .tabItem { Label("Notifications", systemImage: "bell") }
@@ -95,17 +95,29 @@ private struct GeneralSettingsPage: View {
                 .accessibilityLabel("Menu Bar Display")
 
                 if model.menuBarDisplayStyle == .single {
-                    Picker("Quota", selection: menuBarQuotaSelectionBinding) {
-                        Text("5-hour").tag(MenuBarQuotaSelection.fiveHour)
-                        Text("Weekly").tag(MenuBarQuotaSelection.weekly)
-                        Text("Luna Reserve").tag(MenuBarQuotaSelection.lunaReserve)
+                    if !model.offersPinnedProviderReserve, model.menuBarQuotaSelection == .lunaReserve {
+                        Text("The selected quota is not supported by this provider. Choose 5-hour or Weekly.")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack {
+                            Button("5-hour") { model.setMenuBarQuotaSelection(.fiveHour) }
+                            Button("Weekly") { model.setMenuBarQuotaSelection(.weekly) }
+                        }
+                    } else {
+                        Picker("Quota", selection: menuBarQuotaSelectionBinding) {
+                            Text("5-hour").tag(MenuBarQuotaSelection.fiveHour)
+                            Text("Weekly").tag(MenuBarQuotaSelection.weekly)
+                            if model.offersPinnedProviderReserve {
+                                Text("Luna Reserve").tag(MenuBarQuotaSelection.lunaReserve)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityLabel("Menu Bar Quota")
                     }
-                    .pickerStyle(.segmented)
-                    .accessibilityLabel("Menu Bar Quota")
                 } else {
-                    Text(
-                        "Overview shows 5-hour and Weekly quota together. Luna Reserve appears only when regular quota is exhausted."
-                    )
+                    Text(model.offersPinnedProviderReserve
+                        ? "Overview shows 5-hour and Weekly quota together. Luna Reserve appears only when regular quota is exhausted."
+                        : "Overview shows the available 5-hour and Weekly quota together.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -183,6 +195,7 @@ private struct GeneralSettingsPage: View {
 
 private struct ProviderSettingsPage: View {
     let model: SettingsModel
+    let appModel: AppModel
     let activityModel: ActivityModel
 
     var body: some View {
@@ -190,13 +203,16 @@ private struct ProviderSettingsPage: View {
             Section("Providers") {
                 Toggle("Codex", isOn: providerBinding(.codex))
                 Toggle("Claude Code (Experimental, Unverified)", isOn: providerBinding(.claude))
-                Text("Claude Code remains Experimental and Unverified. QuotaMew does not install or configure its bridge.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                ProviderCapabilityDetailsView(
+                    state: appModel.providerStates.first { $0.providerID == .claude }
+                        ?? ProviderState(providerID: .claude, status: .notConfigured, snapshot: nil),
+                    isEnabled: model.store.isClaudeEnabled
+                )
             }
-            Section("Codex Account Activity") {
-                ActivityConsentView(model: activityModel, store: model.store)
+            if activityModel.providerID.capabilities.offers(.accountActivity) {
+                Section("Codex Account Activity") {
+                    ActivityConsentView(model: activityModel, store: model.store)
+                }
             }
         }
         .formStyle(.grouped)
@@ -218,7 +234,7 @@ struct ActivityConsentView: View {
             get: { store.isCodexAccountActivityEnabled },
             set: { enabled in Task { await model.setEnabled(enabled) } }
         ))
-        .disabled(!store.isCodexEnabled)
+        .disabled(!store.isCodexEnabled || !model.providerID.capabilities.offers(.accountActivity))
         .accessibilityHint("Fetch activity only when you open or refresh the Account Activity window.")
         Text("Fetch provider-reported Codex token activity when you open or refresh the Account Activity window.")
             .font(.caption).foregroundStyle(.secondary)
@@ -239,6 +255,7 @@ private struct NotificationSettingsPage: View {
         Form {
             Section("Notifications") {
                 Toggle("Enable reset notifications", isOn: notificationsEnabledBinding)
+                NotificationCapabilityDescription()
                 notificationPermissionStatus
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Short windows (up to 6 hours)").font(.headline)
@@ -314,7 +331,9 @@ private struct DiagnosticsSection: View {
                     Text(diagnostics.appVersion.map { "\($0.value) (\(diagnostics.buildNumber?.value ?? "—"))" } ?? "—")
                         .monospacedDigit()
                 }
-                ForEach(diagnostics.providers) { ProviderDiagnosticsView(diagnostics: $0) }
+                ForEach(diagnostics.providers) {
+                    ProviderDiagnosticsView(diagnostics: $0, state: model.providerState(for: $0.providerID))
+                }
             } else {
                 ProgressView("Loading diagnostics…").controlSize(.small)
             }

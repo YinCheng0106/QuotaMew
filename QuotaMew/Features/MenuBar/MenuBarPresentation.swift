@@ -181,7 +181,8 @@ struct MenuBarPresentation: Equatable, Sendable {
     }
 
     private static func canUseSnapshot(_ state: ProviderState) -> Bool {
-        switch state.status {
+        guard state.providerID.capabilities.offers(.quota) else { return false }
+        return switch state.status {
         case .disabled, .notConfigured, .notInstalled, .unsupportedAuthentication:
             false
         case .loading, .available, .stale, .failed:
@@ -193,7 +194,8 @@ struct MenuBarPresentation: Equatable, Sendable {
         for selection: MenuBarQuotaSelection,
         in state: ProviderState
     ) -> UsageWindow? {
-        state.snapshot?.windows
+        guard selection != .lunaReserve || state.providerID.capabilities.offers(.reserveBucket) else { return nil }
+        return state.snapshot?.windows
             .filter { window in
                 window.displayUsedPercentage != nil
                     && UsageWindowPresentation(
