@@ -25,7 +25,9 @@ def failure_lines(summary):
             r'failed: caught error: "(fixtureRuntimeMissing|fixtureScriptMissing|fixtureDirectory|'
             r'fixtureLaunchFailed|fixtureNoStartup|fixtureOpeningPipes|fixtureAwaitingInit|'
             r'fixtureAwaitingRPC|fixtureEventWritten|deadline|pipe|noRequest)"', item.get("failureText", ""))
-        lines.append(name + " " + (error[1] if error else "unclassified"))
+        probe = re.fullmatch(r'failed: caught error: "(startup(?: (?:launch|timeout|io|(?:exit|signal)[0-9]{1,3}c[0-9]{1,2})){1,6})"',
+                             item.get("failureText", ""))
+        lines.append(name + " " + (error[1] if error else probe[1] if probe else "unclassified"))
     return lines
 
 

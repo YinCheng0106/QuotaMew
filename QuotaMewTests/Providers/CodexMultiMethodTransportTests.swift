@@ -158,6 +158,10 @@ final class CodexMultiMethodTransportTests: XCTestCase {
             XCTAssertFalse(first.overlap || second.overlap || third.overlap)
             await server.close()
             XCTAssertTrue(isReaped(first.pid))
+        } catch FixtureError.fixtureNoStartup {
+            let probe = await server.startupProbe()
+            await server.close()
+            throw probe
         } catch { await server.close(); throw error }
     }
 
@@ -882,6 +886,58 @@ private func isReaped(_ pid: pid_t) -> Bool {
 }
 
 private final class ScriptedCodexServer: @unchecked Sendable {
+    struct StartupProbe: Error, CustomStringConvertible {
+        let description: String
+    }
+
+    // Failure-only control: run the same synthetic script with EOF, varying
+    // one launcher input at a time. No subprocess text leaves this function.
+    func startupProbe() async -> StartupProbe {
+        let developer = "/Applications/Xcode_27.2.app/Contents/Developer"
+        let environment = ProcessInfo.processInfo.environment
+        var results: [String] = []
+        for mode in ["original", "isolated", "developer", "clean", "direct", "imports"] {
+            let process = Process()
+            let input = Pipe(), errors = Pipe()
+            process.executableURL = URL(fileURLWithPath: mode == "direct" ? developer + "/usr/bin/python3" : "/usr/bin/python3")
+            process.currentDirectoryURL = URL(fileURLWithPath: "/", isDirectory: true)
+            process.arguments = mode == "imports" ? ["-c", "import json, os, selectors, signal, sys"] :
+                (mode == "isolated" ? ["-I"] : []) + ["-u", Self.fixtures.appending(path: "server.py").path,
+                    directory.appending(path: "control").path, directory.appending(path: "events").path]
+            if mode == "developer" { process.environment = environment.merging(["DEVELOPER_DIR": developer]) { _, new in new } }
+            if mode == "clean" { process.environment = ["PATH": "/usr/bin:/bin"] }
+            process.standardInput = input
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = errors
+            defer {
+                try? input.fileHandleForWriting.close()
+                try? errors.fileHandleForReading.close()
+            }
+            do { try process.run() } catch { results.append("launch"); continue }
+            try? input.fileHandleForWriting.close()
+            let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+            while process.isRunning && ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            if process.isRunning {
+                _ = kill(process.processIdentifier, SIGKILL)
+                results.append("timeout")
+                break
+            }
+            let fd = errors.fileHandleForReading.fileDescriptor
+            guard fcntl(fd, F_SETFL, O_NONBLOCK) == 0 else { results.append("io"); break }
+            var bytes = [UInt8](repeating: 0, count: 4096)
+            let length = read(fd, &bytes, bytes.count)
+            let message = String(decoding: bytes.prefix(max(length, 0)), as: UTF8.self)
+            let patterns = ["invalid active developer path", "unable to find utility", "xcrun:", "xcode-select:",
+                            "Operation not permitted", "Permission denied", "No such file", "can't open file",
+                            "ModuleNotFoundError", "ImportError", "Fatal Python error", "dyld", "Traceback", "Error"]
+            let category = patterns.firstIndex(where: { message.contains($0) }) ?? (length > 0 ? 98 : 99)
+            results.append((process.terminationReason == .exit ? "exit" : "signal") + "\(process.terminationStatus)c\(category)")
+        }
+        return StartupProbe(description: "startup " + results.joined(separator: " "))
+    }
+
     struct Request: Decodable, Sendable {
         let method: String
         let id: Int
