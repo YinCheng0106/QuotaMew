@@ -23,10 +23,12 @@ executable="$app/Contents/MacOS/QuotaMew"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = dev.quotapulse.m5.resource-harness
 /usr/bin/strings "$executable" | grep -F -- '--m5-resource-report' >/dev/null
 python3 - "$executable" "$profile_root/report" "${1:-}" "${2:-.}" <<'PY'
-import pathlib, subprocess, sys, time
+import pathlib, re, subprocess, sys, tempfile, time
 executable, report, template, directory = sys.argv[1:]
 command = [executable, "--m5-resource-report", report]
-if template:
+if template == "leaks":
+    command.append("--inspect-after-teardown")
+elif template:
     if template not in ("Allocations", "Time Profiler", "Activity Monitor"):
         raise SystemExit("Unsupported profile template")
     target = pathlib.Path(directory).resolve() / (template.replace(" ", "-") + ".trace")
@@ -38,15 +40,28 @@ with subprocess.Popen(command, cwd=pathlib.Path(report).parent) as child:
     try:
         if template:
             ready = pathlib.Path(report + ".ready")
-            for _ in range(100):
+            for _ in range(1800 if template == "leaks" else 100):
                 if ready.exists() or child.poll() is not None:
                     break
                 time.sleep(.05)
             if not ready.is_file() or ready.read_text() != str(child.pid) or child.poll() is not None:
                 raise SystemExit("Isolated profile target not confirmed")
             # Never ask LaunchServices to resolve an installed app by product name.
-            subprocess.run(["xcrun", "xctrace", "record", "--template", template, "--output", str(target),
-                            "--time-limit", "24s", "--attach", str(child.pid)], timeout=90, check=True)
+            if template == "leaks":
+                with tempfile.TemporaryFile() as output:
+                    status = subprocess.run(["/usr/bin/leaks", "--noContent", "--quiet", str(child.pid)],
+                                            stdout=output, stderr=subprocess.STDOUT, timeout=30).returncode
+                    output.seek(0)
+                    summary = re.search(rb"(\d+) leaks? for ([\d,]+) total leaked bytes", output.read(8192))
+                pathlib.Path(report + ".done").touch(exist_ok=False)
+                if child.wait(timeout=10) or not summary or status not in (0, 1):
+                    raise SystemExit("Leak inspection unavailable")
+                print("phase=leaks count=%d bytes=%d" % (int(summary[1]), int(summary[2].replace(b",", b""))))
+                if status or int(summary[1]):
+                    raise SystemExit("Leak inspection found unresolved allocations")
+            else:
+                subprocess.run(["xcrun", "xctrace", "record", "--template", template, "--output", str(target),
+                                "--time-limit", "24s", "--attach", str(child.pid)], timeout=90, check=True)
         if child.wait(timeout=60):
             raise SystemExit("Measurement process failed")
     finally:

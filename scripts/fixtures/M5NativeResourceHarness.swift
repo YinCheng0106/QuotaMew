@@ -45,6 +45,16 @@ final class M5NativeResourceDelegate: NSObject, NSApplicationDelegate {
                     try await Task.sleep(for: .seconds(5))
                 }
                 try await run()
+                if CommandLine.arguments.contains("--inspect-after-teardown") {
+                    try String(getpid()).write(to: reportURL.appendingPathExtension("ready"),
+                                               atomically: true, encoding: .utf8)
+                    let done = reportURL.appendingPathExtension("done")
+                    for _ in 0..<450 {
+                        if FileManager.default.fileExists(atPath: done.path) { break }
+                        try await Task.sleep(for: .milliseconds(100))
+                    }
+                    guard FileManager.default.fileExists(atPath: done.path) else { throw Failure.resource }
+                }
                 report.append("result=PASS")
             }
             catch { report.append("result=FAIL category=\(String(describing: error))") }
