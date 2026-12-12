@@ -1,6 +1,7 @@
 #!/bin/bash
 # Synthetic, opt-in Release measurement. Never launch the production entry point.
 set -euo pipefail
+umask 077
 export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 project_root="$(cd "$(dirname "$0")/.." && pwd)"
 profile_root="$(mktemp -d /private/tmp/quotamew-profile.XXXXXXXX)"
@@ -23,10 +24,13 @@ executable="$app/Contents/MacOS/QuotaMew"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = dev.quotapulse.m5.resource-harness
 /usr/bin/strings "$executable" | grep -F -- '--m5-resource-report' >/dev/null
 python3 - "$executable" "$profile_root/report" "${1:-}" "${2:-.}" <<'PY'
-import pathlib, re, subprocess, sys, tempfile, time
+import os, pathlib, re, subprocess, sys, tempfile, time
 executable, report, template, directory = sys.argv[1:]
 command = [executable, "--m5-resource-report", report]
-if template == "leaks":
+cadence = template == "cadence"
+if cadence:
+    command.append("--manual-cadence")
+elif template == "leaks":
     command.append("--inspect-after-teardown")
 elif template:
     if template not in ("Allocations", "Time Profiler", "Activity Monitor"):
@@ -35,17 +39,31 @@ elif template:
     if target.exists():
         raise SystemExit("Refusing to overwrite trace")
     command.append("--profile-attach")
+def verify_child(child, marker):
+    if not marker.is_file() or marker.read_text() != str(child.pid) or child.poll() is not None:
+        raise SystemExit("Isolated profile marker not confirmed")
+    fields = subprocess.check_output(["/bin/ps", "-p", str(child.pid), "-o", "uid=,ppid=,comm="],
+                                     text=True, timeout=3).strip().split(maxsplit=2)
+    if fields != [str(os.getuid()), str(os.getpid()), executable] or child.poll() is not None:
+        raise SystemExit("Unexpected process owner or executable")
+
 start = time.monotonic_ns()
 with subprocess.Popen(command, cwd=pathlib.Path(report).parent) as child:
     try:
-        if template:
+        launched = pathlib.Path(report + ".launched")
+        for _ in range(200):
+            if launched.exists() or child.poll() is not None:
+                break
+            time.sleep(.05)
+        verify_child(child, launched)
+        pathlib.Path(report + ".verified").touch(exist_ok=False)
+        if template and not cadence:
             ready = pathlib.Path(report + ".ready")
             for _ in range(1800 if template == "leaks" else 100):
                 if ready.exists() or child.poll() is not None:
                     break
                 time.sleep(.05)
-            if not ready.is_file() or ready.read_text() != str(child.pid) or child.poll() is not None:
-                raise SystemExit("Isolated profile target not confirmed")
+            verify_child(child, ready)
             # Never ask LaunchServices to resolve an installed app by product name.
             if template == "leaks":
                 with tempfile.TemporaryFile() as output:
@@ -62,7 +80,7 @@ with subprocess.Popen(command, cwd=pathlib.Path(report).parent) as child:
             else:
                 subprocess.run(["xcrun", "xctrace", "record", "--template", template, "--output", str(target),
                                 "--time-limit", "24s", "--attach", str(child.pid)], timeout=90, check=True)
-        if child.wait(timeout=60):
+        if child.wait(timeout=200 if cadence else 60):
             raise SystemExit("Measurement process failed")
     finally:
         if child.poll() is None:

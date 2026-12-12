@@ -39,6 +39,17 @@ final class M5NativeResourceDelegate: NSObject, NSApplicationDelegate {
         report.append("phase=main_to_did_finish ms=\((ProcessInfo.processInfo.systemUptime - entered) * 1000)")
         Task {
             do {
+                guard Bundle.main.bundleIdentifier == "dev.quotapulse.m5.resource-harness" else {
+                    throw Failure.ownership
+                }
+                try String(getpid()).write(to: reportURL.appendingPathExtension("launched"),
+                                           atomically: true, encoding: .utf8)
+                let verified = reportURL.appendingPathExtension("verified")
+                for _ in 0..<200 {
+                    if FileManager.default.fileExists(atPath: verified.path) { break }
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                guard FileManager.default.fileExists(atPath: verified.path) else { throw Failure.ownership }
                 if CommandLine.arguments.contains("--profile-attach") {
                     try String(getpid()).write(to: reportURL.appendingPathExtension("ready"),
                                                atomically: true, encoding: .utf8)
@@ -124,16 +135,24 @@ final class M5NativeResourceDelegate: NSObject, NSApplicationDelegate {
         let after = try Sample.capture()
         guard after.fds <= settled.fds + 4, after.threads <= settled.threads + 8,
               after.children == baseline.children else { throw Failure.resource }
+        if CommandLine.arguments.contains("--manual-cadence") {
+            for index in 1...2 {
+                try await sampleIdle("closed_minute_\(index)", seconds: 60)
+                try await model.refresh()
+                report.append(try Sample.capture().line("manual_refresh_\(index)"))
+            }
+            guard await source.readCount == 103 else { throw Failure.acquisition }
+        }
         controller.teardown()
         await service.shutdown()
         report.append(try Sample.capture().line("teardown"))
-        report.append("source_reads=101 window_reopen_reads=0")
+        report.append("source_reads=\(await source.readCount) window_reopen_reads=0")
     }
 
-    private func sampleIdle(_ phase: String) async throws {
+    private func sampleIdle(_ phase: String, seconds interval: Int = 2) async throws {
         let start = try Sample.capture()
         let clock = ContinuousClock.now
-        try await Task.sleep(for: .seconds(2))
+        try await Task.sleep(for: .seconds(interval))
         let end = try Sample.capture()
         let duration = clock.duration(to: .now)
         let seconds = Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
