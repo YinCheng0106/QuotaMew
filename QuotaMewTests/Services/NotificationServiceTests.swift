@@ -6,6 +6,43 @@ import UserNotifications
 final class NotificationServiceTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 2_000_000_000)
 
+    func testClockJumpDuringFirstAddSuppressesLaterClaimsAndCleansUpPendingRequest() async {
+        let clock = TestDateSource(now)
+        let center = TestUserNotificationCenter()
+        center.tracksRequestsAsPending = true
+        let store = TestNotificationStateStore()
+        let service = NotificationService(center: center, stateStore: store, currentDate: { clock.now })
+        center.beforeAdd = { clock.advance(by: 16 * 60) }
+        await service.evaluate([makeState(windowID: "one", resetAfter: 3600),
+                                makeState(windowID: "two", resetAfter: 3600)], now: now)
+        XCTAssertEqual(center.requests.count, 1)
+        XCTAssertTrue(center.pendingIdentifiers.isEmpty)
+        XCTAssertEqual(store.load().entries.filter { !$0.emittedThresholdMinutes.isEmpty }.count, 1)
+    }
+
+    func testReminderThatWouldFireAfterResetIsNotClaimed() async {
+        let (service, center, store) = makeService()
+        await service.evaluate([makeState(resetAfter: 0.5)], now: now)
+        XCTAssertTrue(center.requests.isEmpty)
+        XCTAssertTrue(store.load().entries.allSatisfy { $0.emittedThresholdMinutes.isEmpty })
+    }
+
+    func testLaunchDropsCurrentGenerationReminderDisabledBeforeRestart() async {
+        let name = "Restart-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let preferences = SettingsStore(defaults: defaults)
+        preferences.setReminder(windowClass: .long, minutes: 60, enabled: false)
+        let center = TestUserNotificationCenter()
+        center.tracksRequestsAsPending = true
+        let prefix = "quotapulse.reset.codex.lifecycle-0.primary.123.long."
+        center.pendingIdentifiers = [prefix + "60m", prefix + "360m", "unrelated"]
+        let service = NotificationService(center: center, stateStore: TestNotificationStateStore(),
+                                          preferences: preferences)
+        await service.evaluate([], now: now)
+        XCTAssertEqual(center.pendingIdentifiers, [prefix + "360m", "unrelated"])
+    }
+
     func testReenableDuringLaunchLookupCannotRevivePreviousObservation() async {
         let (service, center, store) = makeService()
         center.blocksPendingRequestLookups = true

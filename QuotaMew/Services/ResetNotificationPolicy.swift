@@ -7,6 +7,8 @@ enum ResetNotificationKind: Equatable, Sendable {
 
 struct ResetNotificationDecision: Equatable, Sendable {
     let identifier: String
+    let capturedAt: Date
+    let resetAt: Date
     let providerID: ProviderID
     let windowID: String
     let resetWindowIdentityMinute: Int64
@@ -247,6 +249,8 @@ struct ResetNotificationPolicy: Equatable, Sendable {
                             windowClass: windowClass,
                             thresholdMinutes: selectedThreshold
                         ),
+                        capturedAt: snapshot.capturedAt,
+                        resetAt: resetAt,
                         providerID: providerState.providerID,
                         windowID: window.id,
                         resetWindowIdentityMinute: entry.resetWindowIdentityMinute,
@@ -299,7 +303,15 @@ struct ResetNotificationPolicy: Equatable, Sendable {
     }
 
     private func isFresh(_ snapshot: ProviderUsageSnapshot, now: Date) -> Bool {
-        let age = now.timeIntervalSince(snapshot.capturedAt)
+        isFresh(capturedAt: snapshot.capturedAt, now: now)
+    }
+
+    func canDeliver(_ decision: ResetNotificationDecision, at date: Date) -> Bool {
+        date < decision.resetAt && isFresh(capturedAt: decision.capturedAt, now: date)
+    }
+
+    private func isFresh(capturedAt: Date, now: Date) -> Bool {
+        let age = now.timeIntervalSince(capturedAt)
         return age >= -maximumFutureCaptureSkew && age <= maximumSnapshotAge
     }
 
