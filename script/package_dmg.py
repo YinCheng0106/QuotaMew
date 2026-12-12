@@ -13,12 +13,14 @@ def validate_source(app, tag, channel, filename):
     metadata = release.inspect_bundle(app, "Release")
     # Provisional identity validation only. Final stapling is checked on the mounted DMG.
     unsigned = dict(type="unsigned", codesignVerified=False, notarized=False, stapled=False)
-    release.validate_progression(release.candidate(tag, channel, filename, metadata, unsigned))
+    data = release.candidate(tag, channel, filename, metadata, unsigned)
+    release.validate_progression(data)
     evidence = release.checked(["/usr/bin/codesign", "--display", "--verbose=4", str(app)])
     kind = "developer-id" if b"\nAuthority=Developer ID Application: " in evidence else "apple-development"
     helper = app / "Contents/Helpers/ClaudeQuotaBridge"
     release.require(release.signing_team(app, kind) == release.signing_team(helper, kind),
                     "Inconsistent helper signature")
+    return data["build"]
 
 
 def create_image(folder, image):
@@ -39,21 +41,24 @@ def package(root, version):
     dmg = dist / filename
     checksum = dmg.with_suffix(".dmg.sha256")
     release.require(not any(os.path.lexists(p) for p in [dmg, checksum]), "Output already exists")
-    validate_source(app, tag, channel, filename)
+    build = validate_source(app, tag, channel, filename)
+    reservation = dist / f".quotamew-build-{build}.sha256"
+    release.require(not os.path.lexists(reservation), "Build already reserved. Allocate a new build")
     dist.mkdir(mode=0o700, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dist, prefix=".quotamew-build-") as temporary:
         folder = Path(temporary) / "volume"
         folder.mkdir()
         copy = folder / "QuotaMew.app"
         release.checked(["/usr/bin/ditto", str(app), str(copy)])
-        validate_source(copy, tag, channel, filename)
+        release.require(validate_source(copy, tag, channel, filename) == build, "Build changed while copying")
         (folder / "Applications").symlink_to("/Applications")
         image = Path(temporary) / filename
         create_image(folder, image)
         sidecar = Path(temporary) / checksum.name
         sidecar.write_bytes(release.checksum_bytes(image))
         # link(2) fails atomically on existing names, even for dangling symlinks.
-        # Commit the DMG last. On interruption an orphan checksum blocks a retry.
+        # A retained reservation consumes the build even on interruption.
+        os.link(sidecar, reservation)
         os.link(sidecar, checksum)
         os.link(image, dmg)
 

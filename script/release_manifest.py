@@ -24,6 +24,7 @@ from xml.parsers.expat import ExpatError
 
 MANIFEST_FILENAME = "quotamew-release-manifest.json"
 BUNDLE_ID = "dev.quotapulse.app"
+HELPER_ID = "dev.quotapulse.claude-bridge"
 MAX_SAFE_INTEGER = 2**53 - 1
 MAX_BYTES = 65536
 TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?", re.ASCII)
@@ -204,13 +205,25 @@ def binary_architectures(executable):
     return arches
 
 
+def signing_identifier(path):
+    output = checked(["/usr/bin/codesign", "--display", "--verbose=4", str(path)])
+    identifier = re.findall(rb"(?m)^Identifier=(\S+)$", output)
+    expected = HELPER_ID if path.name == "ClaudeQuotaBridge" else BUNDLE_ID
+    require(identifier == [expected.encode("ascii")], "Unexpected signing identifier")
+
+
 def signing_team(path, kind):
-    checked(["/usr/bin/codesign", "--verify", "--strict", "-R=anchor apple generic", str(path)])
+    expected_team = os.environ.get("QUOTAMEW_EXPECTED_TEAM_ID", "")
+    require(re.fullmatch(r"[A-Z0-9]{10}", expected_team), "Expected signing team required")
+    developer_id = kind == "developer-id"
+    requirement = "-R=anchor apple generic"
+    if developer_id:
+        requirement += ' and ! (entitlement["com.apple.security.get-task-allow"] exists)'
+    checked(["/usr/bin/codesign", "--verify", "--strict", requirement, str(path)])
     output = checked(["/usr/bin/codesign", "--display", "--verbose=4", str(path)])
     team = re.findall(rb"(?m)^TeamIdentifier=([A-Z0-9]{10})$", output)
-    developer_id = kind == "developer-id"
     authority = b"Developer ID Application: " if developer_id else b"Apple Development: "
-    require(len(team) == 1 and any(line.startswith(b"Authority=" + authority) for line in output.splitlines()),
+    require(team == [expected_team.encode("ascii")] and any(line.startswith(b"Authority=" + authority) for line in output.splitlines()),
             "Missing or inconsistent signing evidence")
     if developer_id:
         require(re.search(rb"(?m)^CodeDirectory .*flags=0x[0-9a-fA-F]+\([^)]*\bruntime\b", output)
@@ -227,6 +240,9 @@ def inspect_bundle(app, configuration, signing_type=None):
     require(binary_architectures(main) == binary_architectures(helper), "Helper architecture mismatch")
     checked(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)])
     checked(["/usr/bin/codesign", "--verify", "--strict", str(helper)])
+    signing_identifier(helper)
+    if configuration == "Release":
+        signing_identifier(app)
     if signing_type:
         require(signing_team(app, signing_type) == signing_team(helper, signing_type), "Helper signing team mismatch")
     return metadata
@@ -380,7 +396,10 @@ def atomic_write(output, raw):
             target.write(raw)
             target.flush()
             os.fsync(target.fileno())
-        os.replace(temporary, output)
+        try:
+            os.link(temporary, output)
+        except FileExistsError:
+            require(read_artifact(output) == raw, "Existing manifest differs. Use a new candidate directory")
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)

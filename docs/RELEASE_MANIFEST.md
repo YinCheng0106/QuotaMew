@@ -7,7 +7,7 @@
 ## 權威契約與相容性清單
 
 讀取的網站契約：`YinCheng0106/quotamew-docs` commit
-`7f376675dc8720a4b9277ed2b6374d33e3f16566`：
+`307c976728564fb440ade813594d20e797fa1d37`：
 
 - `scripts/releases/contract.ts`：`manifestFilename`、`mergeManifest`、`githubFacts`。
 - `src/lib/release-metadata.ts`：型別、平台／build／signing 驗證。
@@ -51,8 +51,7 @@ schemaVersion 都拒絕。此為合成 fixture（build `42` 不代表下一版 b
 
 網站 parser 可接受 unsigned 的誠實 metadata；本工具的 release gate 更嚴格，
 必須 codesign 驗證成功且為可辨識的 Apple 簽章，故 unsigned/ad-hoc 不產生 manifest。
-工具只驗證 identity，不需要版本排序；未來 channel 升級排序由網站的 SemVer
-parser/comparator 負責，絕不使用字典序判斷新舊。
+App 工具與網站分別依 [SemVer](https://semver.org/) 驗證順序。兩者都拒絕 build metadata、前導零與錯誤通道，數字型預覽序號以數值比較。
 
 Manifest 擁有 schema、release identity、build、platform、bundle ID、filename 與
 signing facts。GitHub 擁有 release URL、publishedAt、draft/prerelease、DMG
@@ -75,7 +74,7 @@ Apple 對 [CFBundleShortVersionString](https://developer.apple.com/documentation
 要求三段整數；網站的 release SemVer 因而與 bundle version 分別驗證，無語意衝突。
 Stage 1 當時保留 source `0.2.0` / build `5`。Stage 2 已採用 app core
 `0.3.0` / build `6`，完整政策與候選 gates 見
-[v0.3 beta 準備紀錄](V0_3_BETA_PREPARATION.md)。這不代表 beta 已發行。
+[v0.3 beta 準備紀錄](V0_3_BETA_PREPARATION.md)。該版已於 2026-10-04 發行。目前開發版使用 build 7，沒有對應的發行檔。
 
 ## CLI 與 exact-artifact flow
 
@@ -93,7 +92,7 @@ python3 script/release_manifest.py \
   --dmg /path/to/QuotaMew-v0.3.0-beta.1.dmg --dry-run
 ```
 
-以上路徑是未來候選範例，不宣稱 beta artifact 已存在。`--dry-run` 與 `--output`
+以上為歷史重驗範例，僅接受已發布 beta.1 的確切雜湊與 build。請在空白驗證目錄操作，勿寫入發行目錄。`--dry-run` 與 `--output`
 互斥；前者仍執行全部檢查，只印出 sanitized candidate JSON，不寫檔。
 
 1. 驗證 tag/channel/basename、候選為存在的 regular file（非 symlink）。
@@ -149,7 +148,7 @@ Developer ID unstapled 流程若需支援，必須另外定義強證據驗證，
 machine path、username、host、email 或個人簽章 identity。保留 `minimumMacOS`
 原始 artifact 值。相同 identity 與 artifact facts → byte-identical JSON。
 先完整驗證，再在 output 同目錄建立 exclusive temporary file、flush/fsync、
-`os.replace`，並清除 temporary file；驗證／寫入／rename 失敗保留既有 output。
+再以 `os.link` 獨佔建立，清除 temporary file。既有檔案只接受完全相同的內容，異值或建立失敗時保留原檔。
 Output 必須使用固定 manifest basename，不接受 output symlink。
 
 ```sh
@@ -206,9 +205,19 @@ Developer ID 合成 metadata 與合成 GitHub facts；包含 malformed/unknown f
   platform 是 `0.2.0` / `5` / `dev.quotapulse.app` / `14.0`；signing 為
   apple-development / verified true / notarized false / stapled false。
 - 連續兩次生成 byte-identical；privacy scan 通過；錯誤 filename、損壞 DMG 與
-  mock rename/fsync 失敗保留既有 output；測試 interruption 與 detach retry cleanup。
+  mock link/fsync 失敗保留既有 output；測試 interruption 與 detach retry cleanup。
   真實候選 bytes SHA256 未變，沒有遺留工具 mount。
 - 歷史 manifest 僅存於 repository 外測試暫存位置；沒有 live manifest 提交或上傳。
   沒有 v0.3 beta DMG、版本/build bump、push、tag、Release mutation 或網站改動。
 - 下一階段：審查本機 tooling commit，決定 v0.3 release core、build number 與
   distribution policy，才開始版本準備與候選建置。
+
+## 新候選與故障復原（2026-12）
+
+1. 比對 [GitHub Releases](https://docs.github.com/en/rest/releases/releases)、網站快照、所有未發布候選及本機 `dist/.quotamew-build-*.sha256`。選定嚴格較高且未用的 build。新工作環境若遺失本機紀錄須先復核其他發行機的候選清單。發布後一併推進 `LAST_TAG`、`LAST_BUILD`、`LAST_DIGEST` 和版本測試。本機排重無法替代跨機發行紀錄。
+2. 用 `python3 -B script/check_builds.py <Debug.app路徑> <Release.app路徑>` 檢查兩份實際名為 QuotaMew.app 的產品、選單列屬性、ID、版本、執行權、主程式與 helper 每個 slice 的架構和 macOS 14.0 最低版本。允許 ad hoc 僅供本機完整性測試。獨立核對授權團隊後，透過該次程序的 `QUOTAMEW_EXPECTED_TEAM_ID` 提供預期 Team ID，禁止從待驗證檔案推導。
+3. 正式散布需 Developer ID Application、授權的公證設定與明確上傳許可。依 [Apple 公證程序](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)與[自訂流程](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)先簽 helper（`dev.quotapulse.claude-bridge`）再簽 App（`dev.quotapulse.app`）。兩者都要 hardened runtime、可信 timestamp、無 get-task-allow。以 ditto 封存 App，經授權才以 `xcrun notarytool submit <zip> --keychain-profile <已核准設定> --wait` 送驗，取得 Accepted 後執行 `xcrun stapler staple <app>` 與 `validate`。不要把金鑰或完整紀錄寫進報告。
+4. 只使用新目錄 `release/v<版本>/QuotaMew.app`。執行 `./script/create-dmg.sh <版本>`（不含 v），在私人資料夾複製與重驗，再產生 UDZO 映像和 SHA-256。包裝不操作 Finder、不移除共用路徑、不覆寫既有檔。打包前後均檢查簽章，Apple Development 僅供受限測試。簡化後不自動設定 Finder 圖示座標。任一保留檔已建立就視為該 build 已使用，即使只留下校驗檔也不得覆蓋或重試同號。
+5. 工具輸出為本機準備檔。若要另外簽署或 staple 外層 DMG，需在定案前完成，並於新目錄保留最終檔與重新計算的校驗碼，勿將不同位元組當成同一散布候選。已定案的檔案有更動就升 build 重新走完整流程。用 `--output` 產生最終 manifest，改為 `--verify <manifest 路徑>` 重驗同一份 DMG、標準 JSON 位元組及相鄰的 `.dmg.sha256`（兩個空白、檔名、換行）。DMG 上限 512 MiB，metadata 64 KiB。摘要不是簽章。若簽章、公證或卸載失敗，停止散布，核對私人 mountpoint 後只卸載本次磁碟，保留失敗證據，不改歷史資產。
+6. 可附加 `--upgrade-from v0.2.0 5 14.0` 及明示的 `--allow-previews`。使用完整已安裝 tag、build 及 macOS 版本。省略預覽選項時只接受 stable，不從 bundle core 推斷通道。exit 0 代表通過工具檢查、2 表示不符合升級條件、1 為驗證失敗。此為離線工具，App 不連線檢查或自動安裝。仍須獨立驗證 Gatekeeper、下載隔離、升級後偏好設定與 helper，以及 Intel／macOS 14 實機。
+7. 在授權的未來發布後才做網站同步。先以 `bun run release:sync --check` 核對 GitHub asset digest、大小、通道與已發布 build，再審閱 stable.json 和 preview.ts。任一來源不符時保留已知快照，禁止自動回退、強推或部署。網站快照跨兩檔更新並非一個檔案系統交易，中斷後應重跑唯讀核對並逐檔檢查。

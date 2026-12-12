@@ -81,11 +81,18 @@ class DistributionTests(unittest.TestCase):
                 with self.assertRaises(r.ManifestError):
                     r.binary_architectures(helper)
 
+    @patch.dict(os.environ, QUOTAMEW_EXPECTED_TEAM_ID="123456789A")
     def test_signing_team_runtime_and_secure_timestamp(self):
         output = (b"Authority=Developer ID Application: FAKE_PRIVATE\nTeamIdentifier=123456789A\n"
                   b"CodeDirectory v=20500 size=500 flags=0x10000(runtime)\nTimestamp=example\n")
-        with patch.object(r, "checked", side_effect=[b"", output]):
+        with patch.object(r, "checked", side_effect=[b"", output]) as checks:
             self.assertEqual(r.signing_team("app", "developer-id"), b"123456789A")
+            self.assertIn('! (entitlement["com.apple.security.get-task-allow"] exists)', checks.call_args_list[0].args[0][3])
+        with patch.object(r, "checked", return_value=b"Identifier=other\n"), self.assertRaises(r.ManifestError):
+            r.signing_identifier(Path("ClaudeQuotaBridge"))
+        with patch.dict(os.environ, QUOTAMEW_EXPECTED_TEAM_ID="999999999B"), \
+             patch.object(r, "checked", side_effect=[b"", output]), self.assertRaises(r.ManifestError):
+            r.signing_team("app", "developer-id")
         for key in [b"Timestamp", b"runtime", b"TeamIdentifier", b"Developer ID Application"]:
             with patch.object(r, "checked", side_effect=[b"", output.replace(key, b"")]):
                 with self.assertRaises(r.ManifestError):
@@ -114,6 +121,18 @@ class DistributionTests(unittest.TestCase):
             sidecar.symlink_to(dmg)
             with self.assertRaises((r.ManifestError, OSError)):
                 r.verify_files(dmg, manifest, data)
+
+    def test_distinct_tags_cannot_reuse_a_reserved_build(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch.object(package_dmg, "validate_source", return_value=7), patch.object(r, "checked"), \
+                 patch.object(package_dmg, "create_image", side_effect=lambda folder, image: image.write_bytes(b"new")):
+                package_dmg.package(root, "0.3.0-beta.2")
+                with self.assertRaisesRegex(r.ManifestError, "reserved"):
+                    package_dmg.package(root, "0.3.0-rc.1")
+            self.assertEqual(len(list((root / "dist").glob("*.dmg"))), 1)
+            marker = root / "dist/.quotamew-build-7.sha256"
+            self.assertIn("QuotaMew-v0.3.0-beta.2.dmg", marker.read_text())
 
     def test_packaging_does_not_overwrite_or_remove_existing_files(self):
         with tempfile.TemporaryDirectory() as directory:

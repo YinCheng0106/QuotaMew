@@ -93,15 +93,18 @@ class ReleaseManifestTests(unittest.TestCase):
         for private in [b"/Users/", b"/tmp/", b"/Volumes/", b"@", b"hostname", b"generatedAt", b"PRIVATE"]:
             self.assertNotIn(private, raw)
 
-    def test_atomic_write_and_replace_failure(self):
+    def test_atomic_write_no_replace_and_link_failure(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / manifest.MANIFEST_FILENAME
-            output.write_bytes(b"original")
-            with patch.object(manifest.os, "replace", side_effect=OSError("private path")), self.assertRaises(OSError):
+            with patch.object(manifest.os, "link", side_effect=OSError("private path")), self.assertRaises(OSError):
                 manifest.atomic_write(output, manifest.serialize(self.fixture()))
-            self.assertEqual(output.read_bytes(), b"original")
-            self.assertEqual(list(Path(directory).iterdir()), [output])
+            self.assertEqual(list(Path(directory).iterdir()), [])
             manifest.atomic_write(output, manifest.serialize(self.fixture()))
+            inode = output.stat().st_ino
+            manifest.atomic_write(output, manifest.serialize(self.fixture()))
+            self.assertEqual(output.stat().st_ino, inode)
+            with self.assertRaises(manifest.ManifestError):
+                manifest.atomic_write(output, b"different release")
             self.assertEqual(output.read_bytes(), manifest.serialize(self.fixture()))
             with patch.object(manifest.os, "fsync", side_effect=OSError()), self.assertRaises(OSError):
                 manifest.atomic_write(output, b"bad")

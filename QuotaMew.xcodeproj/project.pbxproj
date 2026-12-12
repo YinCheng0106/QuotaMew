@@ -34,8 +34,8 @@
 		515550000000000000000306 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (515550000000000000000200, 515550000000000000000201, 515550000000000000000202, 515550000000000000000203, 515550000000000000000204, 515550000000000000000205, 515550000000000000000206, 515550000000000000000207, 515550000000000000000208, 515550000000000000000209, ); runOnlyForDeploymentPostprocessing = 0; };
 		515550000000000000000310 = {isa = PBXNativeTarget; buildConfigurationList = 515550000000000000000311; buildPhases = (515550000000000000000306, ); buildRules = (); dependencies = (); name = ClaudeQuotaBridge; productName = ClaudeQuotaBridge; productReference = 515550000000000000000300; productType = "com.apple.product-type.tool"; };
 		515550000000000000000311 = {isa = XCConfigurationList; buildConfigurations = (515550000000000000000312, 515550000000000000000313, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-		515550000000000000000312 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; CODE_SIGN_IDENTITY = "Apple Development"; DEVELOPMENT_TEAM = 7J5DD7D6Q4; PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = dev.quotapulse.claude-bridge; SKIP_INSTALL = YES; SWIFT_VERSION = 6.0; SWIFT_STRICT_CONCURRENCY = complete; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) CLAUDE_BRIDGE"; }; name = Debug; };
-		515550000000000000000313 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; CODE_SIGN_IDENTITY = "Apple Development"; DEVELOPMENT_TEAM = 7J5DD7D6Q4; PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = dev.quotapulse.claude-bridge; SKIP_INSTALL = YES; SWIFT_VERSION = 6.0; SWIFT_STRICT_CONCURRENCY = complete; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) CLAUDE_BRIDGE"; }; name = Release; };
+		515550000000000000000312 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGN_STYLE = Automatic; CODE_SIGN_IDENTITY = "Apple Development"; DEVELOPMENT_TEAM = 7J5DD7D6Q4; PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = dev.quotapulse.claude-bridge; OTHER_CODE_SIGN_FLAGS = "--identifier dev.quotapulse.claude-bridge"; SKIP_INSTALL = YES; SWIFT_VERSION = 6.0; SWIFT_STRICT_CONCURRENCY = complete; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) CLAUDE_BRIDGE"; }; name = Debug; };
+		515550000000000000000313 = {isa = XCBuildConfiguration; buildSettings = {ENABLE_HARDENED_RUNTIME = YES; CODE_SIGN_STYLE = Automatic; CODE_SIGN_IDENTITY = "Apple Development"; DEVELOPMENT_TEAM = 7J5DD7D6Q4; PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = dev.quotapulse.claude-bridge; OTHER_CODE_SIGN_FLAGS = "--identifier dev.quotapulse.claude-bridge"; SKIP_INSTALL = YES; SWIFT_VERSION = 6.0; SWIFT_STRICT_CONCURRENCY = complete; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) CLAUDE_BRIDGE"; }; name = Release; };
 
 /* Begin PBXContainerItemProxy section */
 		515550000000000000000020 /* PBXContainerItemProxy */ = {
@@ -383,6 +383,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 0.3.0;
+				ENABLE_HARDENED_RUNTIME = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.quotapulse.app;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";

@@ -9,7 +9,8 @@ import release_manifest as release
 def check(debug, production):
     builds = [release.inspect_bundle(debug, "Debug"), release.inspect_bundle(production, "Release")]
     for field in ("CFBundleVersion", "CFBundleShortVersionString"):
-        release.require(builds[0].get(field) and builds[0][field] == builds[1].get(field), "Build identity mismatch")
+        release.require(isinstance(builds[0].get(field), str) and builds[0][field]
+                        and builds[0][field] == builds[1].get(field), "Build identity mismatch")
     metadata = builds[1]
     tag = "v" + metadata["CFBundleShortVersionString"]
     unsigned = dict(type="unsigned", codesignVerified=False, notarized=False, stapled=False)
