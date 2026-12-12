@@ -169,7 +169,7 @@ final class AppModel {
 
     func refreshAfterProviderEnablement(_ providerID: ProviderID) {
         guard enabledProviderIDs.contains(providerID), !isTerminating else { return }
-        if refreshTask != nil {
+        if refreshTask != nil || isSleeping {
             providerIDsAwaitingRefresh.insert(providerID)
         } else {
             refreshManually()
@@ -261,6 +261,7 @@ final class AppModel {
         let lifecycleGenerations = providerLifecycleGenerations
         let refreshCoordinator = refreshCoordinator
         refreshTask = Task { [weak self] in
+            guard !Task.isCancelled else { return }
             let states = await refreshCoordinator.refresh(
                 eligibleProviderIDs: eligibleProviderIDs
             )
@@ -289,7 +290,7 @@ final class AppModel {
         eligibleProviderIDs: Set<ProviderID>,
         lifecycleGenerations: [ProviderID: UInt64]
     ) -> RefreshCompletion? {
-        guard generation == refreshGeneration else { return nil }
+        guard generation == refreshGeneration, !isTerminating, !Task.isCancelled else { return nil }
 
         let completedAt = now()
         lastRefreshCompletedAt = completedAt
@@ -390,6 +391,7 @@ final class AppModel {
 
         let shouldRefreshAfterCompletion = !providerIDsAwaitingRefresh
             .isDisjoint(with: enabledProviderIDs)
+        if shouldRefreshAfterCompletion && isSleeping { return }
         providerIDsAwaitingRefresh.removeAll()
         if shouldRefreshAfterCompletion {
             refreshManually()
@@ -450,6 +452,11 @@ final class AppModel {
 
     private func resumeScheduleIfNeeded() {
         guard refreshTask == nil, scheduledRefreshTask == nil, !isSleeping else { return }
+        if !providerIDsAwaitingRefresh.isDisjoint(with: enabledProviderIDs) {
+            providerIDsAwaitingRefresh.removeAll()
+            requestRefresh()
+            return
+        }
 
         guard let nextRefreshAt else {
             scheduleRefresh(after: refreshPolicy.normalBackgroundInterval)
@@ -476,9 +483,10 @@ final class AppModel {
         lastUpdatedAt = activeProviderStates.compactMap(\.lastUpdatedAt).max()
     }
 
-    private func terminate() {
+    func terminate() {
         guard !isTerminating else { return }
         isTerminating = true
+        refreshGeneration &+= 1
         cancelScheduledRefresh(clearDeadline: true)
         refreshTask?.cancel()
         refreshTask = nil

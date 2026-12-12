@@ -6,6 +6,46 @@ import UserNotifications
 final class NotificationServiceTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 2_000_000_000)
 
+    func testReenableDuringLaunchLookupCannotRevivePreviousObservation() async {
+        let (service, center, store) = makeService()
+        center.blocksPendingRequestLookups = true
+        let observation = makeState(resetAfter: 3_600)
+        let task = Task { await service.evaluate([observation], now: now) }
+        await center.waitForPendingLookupCount(1)
+        service.providerEnablementDidChange(.codex, isEnabled: false)
+        service.providerEnablementDidChange(.codex, isEnabled: true)
+        center.resumePendingRequestLookups()
+        await task.value
+        await service.waitForProviderCleanupForTesting(.codex)
+        XCTAssertTrue(center.requests.isEmpty)
+        XCTAssertTrue(store.load().entries.isEmpty)
+        XCTAssertTrue(store.loadLocalResetDetectionState().entries.isEmpty)
+        await service.evaluate([observation], now: now)
+        XCTAssertEqual(center.requests.count, 1)
+    }
+
+    func testPendingAddIsRemovedWhenMasterOrThresholdTurnsOff() async {
+        for master in [true, false] {
+            let name = "NotificationRace-\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: name)!
+            defer { defaults.removePersistentDomain(forName: name) }
+            let preferences = SettingsStore(defaults: defaults)
+            let center = TestUserNotificationCenter()
+            center.tracksRequestsAsPending = true
+            let service = NotificationService(center: center, stateStore: TestNotificationStateStore(),
+                                              preferences: preferences)
+            center.beforeAdd = {
+                if master { preferences.setNotificationsEnabled(false) }
+                else { preferences.setReminder(windowClass: .long, minutes: 60, enabled: false) }
+                await service.preferencesDidChange()
+            }
+            await service.evaluate([makeState(resetAfter: 3_600)], now: now)
+            center.beforeAdd = nil
+            XCTAssertEqual(center.requests.count, 1)
+            XCTAssertTrue(center.pendingIdentifiers.isEmpty)
+        }
+    }
+
     func testClaudeManualSnapshotNeverCreatesReminderOrCompletedResetBaseline() async {
         let (service, center, store) = makeService()
         await service.evaluate([makeState(providerID: .claude, resetAfter: 60, usedPercentage: 80)], now: now)
@@ -1369,6 +1409,7 @@ private final class TestUserNotificationCenter: UserNotificationCentering {
     var onRequestAuthorization: (() -> Void)?
     var pendingIdentifiers: [String] = []
     var tracksRequestsAsPending = false
+    var beforeAdd: (() async -> Void)?
     var blocksPendingRequestLookups = false
     private(set) var pendingLookupCount = 0
     private var pendingLookupContinuations: [CheckedContinuation<Void, Never>] = []
@@ -1394,6 +1435,7 @@ private final class TestUserNotificationCenter: UserNotificationCentering {
     }
 
     func add(_ request: LocalNotificationRequest) async throws {
+        await beforeAdd?()
         requests.append(request)
         if tracksRequestsAsPending {
             pendingIdentifiers.removeAll { $0 == request.identifier }

@@ -33,8 +33,7 @@ enum AppDependencies {
         let refreshCoordinator = RefreshCoordinator(usageService: usageService)
         let runsAutomatically = !AppRuntimeEnvironment.isRunningTests
 
-        let resolvedNotificationService = notificationService
-            ?? NotificationService(preferences: preferences)
+        let resolvedNotificationService = notificationService ?? makeNotificationService(preferences)
         resolvedNotificationService.prepareForLaunch()
         let model = AppModel(
             providerIDs: providers.map(\.id),
@@ -51,6 +50,11 @@ enum AppDependencies {
         return model
     }
 
+    private static func makeNotificationService(_ preferences: SettingsStore?) -> any NotificationServicing {
+        if AppRuntimeEnvironment.isRunningTests { return PreviewNotificationService() }
+        return NotificationService(preferences: preferences)
+    }
+
     static func makeRuntime(
         settingsStore: SettingsStore = SettingsStore(),
         codexClient: CodexAppServerClient? = nil
@@ -64,7 +68,7 @@ enum AppDependencies {
             sources: [CodexTokenActivitySource(reader: client)],
             store: activityStore, settings: settingsStore
         )
-        let notificationService = NotificationService(preferences: settingsStore)
+        let notificationService = makeNotificationService(settingsStore)
         let appModel = makeAppModel(
             providers: providers,
             preferences: settingsStore,

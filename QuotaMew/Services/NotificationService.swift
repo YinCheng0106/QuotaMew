@@ -169,6 +169,15 @@ final class NotificationService: NotificationServicing {
     }
 
     func evaluate(_ providerStates: [ProviderState], now: Date) async {
+        guard !Task.isCancelled else { return }
+        evaluationGeneration &+= 1
+        let generation = evaluationGeneration
+        let evaluationStartedAt = currentDate()
+        // Fence before the first suspension, including launch reconciliation.
+        var providerGenerations: [ProviderID: UInt64] = [:]
+        for state in providerStates where isProviderEligibleForNotifications(state.providerID) {
+            providerGenerations[state.providerID] = providerLifecycleGeneration(for: state.providerID)
+        }
         prepareForLaunch()
         await launchReconciliationTask?.value
         if providerStates.contains(where: { $0.providerID == .claude }) {
@@ -176,17 +185,11 @@ final class NotificationService: NotificationServicing {
             scheduleProviderCleanup(.claude)
             await providerCleanupTasks[.claude]?.value
         }
-        evaluationGeneration &+= 1
-        let generation = evaluationGeneration
+        guard generation == evaluationGeneration, !Task.isCancelled else { return }
         let notificationPreferences = preferences?.notificationPreferences ?? .defaults
         let enabledStates = providerStates.filter {
-            isProviderEligibleForNotifications($0.providerID)
+            isCurrentLifecycle(for: $0.providerID, generation: providerGenerations[$0.providerID])
         }
-        let providerGenerations = Dictionary(
-            uniqueKeysWithValues: enabledStates.map {
-                ($0.providerID, providerLifecycleGeneration(for: $0.providerID))
-            }
-        )
 
         let localResetEvaluation = localResetDetector.evaluate(
             enabledStates,
@@ -199,7 +202,6 @@ final class NotificationService: NotificationServicing {
         // re-enabling cannot announce a reset that happened earlier.
         guard notificationPreferences.isEnabled else { return }
 
-        let evaluationStartedAt = currentDate()
         let evaluation = policy.evaluate(
             enabledStates,
             state: stateStore.load(),
@@ -307,13 +309,11 @@ final class NotificationService: NotificationServicing {
 
     func preferencesDidChange() async {
         evaluationGeneration &+= 1
+        let pending = await center.pendingRequestIdentifiers()
         let notificationPreferences = preferences?.notificationPreferences ?? .defaults
-        let identifiers = await center.pendingRequestIdentifiers().filter {
-            $0.hasPrefix("quotapulse.reset.")
-        }
         let identifiersToRemove: [String]
         if notificationPreferences.isEnabled {
-            identifiersToRemove = identifiers.filter { identifier in
+            identifiersToRemove = pending.filter { identifier in
                 guard identifier.hasPrefix("quotapulse.reset.") else { return false }
                 guard let threshold = resetThreshold(from: identifier) else {
                     return isLegacyResetIdentifier(identifier)
@@ -323,9 +323,7 @@ final class NotificationService: NotificationServicing {
                     .contains(threshold.minutes)
             }
         } else {
-            identifiersToRemove = await center.pendingRequestIdentifiers().filter(
-                isQuotaResetIdentifier
-            )
+            identifiersToRemove = pending.filter(isQuotaResetIdentifier)
         }
         if !identifiersToRemove.isEmpty {
             center.removePendingRequests(withIdentifiers: identifiersToRemove)
@@ -516,7 +514,12 @@ final class NotificationService: NotificationServicing {
         providerID: ProviderID,
         generation: UInt64?
     ) {
-        guard !isCurrentLifecycle(for: providerID, generation: generation) else { return }
+        let latest = preferences?.notificationPreferences ?? .defaults
+        let enabled = resetThreshold(from: request.identifier).map {
+            latest.thresholds(for: $0.windowClass).contains($0.minutes)
+        } ?? true
+        guard Task.isCancelled || !latest.isEnabled || !enabled
+            || !isCurrentLifecycle(for: providerID, generation: generation) else { return }
         center.removePendingRequests(withIdentifiers: [request.identifier])
     }
 

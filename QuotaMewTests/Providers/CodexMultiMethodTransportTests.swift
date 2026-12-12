@@ -11,6 +11,7 @@ final class CodexMultiMethodTransportTests: XCTestCase {
         let defaults = UserDefaults(suiteName: name)!
         defer { defaults.removePersistentDomain(forName: name) }
         let settings = SettingsStore(defaults: defaults)
+        settings.setProvider(.claude, enabled: false)
         settings.setCodexAccountActivityEnabled(true)
         let runtime = AppDependencies.makeRuntime(settingsStore: settings, codexClient: server.client)
         do {

@@ -474,6 +474,27 @@ final class RefreshLifecycleTests: XCTestCase {
         await waitUntilRefreshFinishes(model)
     }
 
+    func testReenableDuringSleepingRefreshIsServicedOnceOnWake() async {
+        let state = LifecycleProviderState(blockedInvocations: [1])
+        let model = makeModel(provider: LifecycleProvider(state: state), sleeper: ControlledRefreshSleeper())
+        model.refreshManually()
+        await state.waitForInvocationCount(1)
+        model.systemWillSleep()
+        model.applyProviderEligibilityChange(.codex, isEnabled: false)
+        model.applyProviderEligibilityChange(.codex, isEnabled: true)
+        model.refreshAfterProviderEnablement(.codex)
+        await state.unblockInvocation(1)
+        await waitUntilRefreshFinishes(model)
+        let before = await state.invocationCount
+        XCTAssertEqual(before, 1)
+        model.systemDidWake()
+        model.systemDidWake()
+        await waitUntilRefreshFinishes(model)
+        let after = await state.invocationCount
+        XCTAssertEqual(after, 2)
+        XCTAssertEqual(model.providerStates.first?.status, .available)
+    }
+
     func testSleepWakeAndActivationResumeExactlyOneSchedule() async {
         let clock = TestDateSource(Date(timeIntervalSince1970: 2_000_000_000))
         let state = LifecycleProviderState(now: clock.current)

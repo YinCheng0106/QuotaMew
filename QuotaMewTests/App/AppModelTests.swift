@@ -81,6 +81,23 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.providerStates.first?.status, .loading)
     }
 
+    func testTerminationFencesProviderIgnoringCancellation() async {
+        let gate = AppModelProviderGate()
+        let provider = GatedAppModelProvider(capturedAt: .now, gate: gate)
+        let notifications = TestNotificationService()
+        let model = AppModel(providerIDs: [.codex],
+                             refreshCoordinator: RefreshCoordinator(usageService: UsageService(providers: [provider])),
+                             notificationService: notifications, observesLifecycle: false)
+        let refresh = Task { await model.refresh() }
+        await gate.waitForFetch()
+        model.terminate()
+        await gate.open()
+        await refresh.value
+        XCTAssertFalse(model.isRefreshing)
+        XCTAssertNil(model.lastUpdatedAt)
+        XCTAssertEqual(notifications.evaluations, 0)
+    }
+
     func testRefreshPublishesLoadingAndUsesSnapshotCaptureTime() async {
         let capturedAt = Date(timeIntervalSince1970: 2_000_000_000)
         let gate = AppModelProviderGate()
@@ -320,11 +337,12 @@ private struct AppFactoryCountingProvider: UsageProvider {
 
 @MainActor
 private final class TestNotificationService: NotificationServicing {
+    private(set) var evaluations = 0
     #if DEBUG
     private(set) var sendCount = 0
     #endif
 
-    func evaluate(_ providerStates: [ProviderState], now: Date) async {}
+    func evaluate(_ providerStates: [ProviderState], now: Date) async { evaluations += 1 }
 
     #if DEBUG
     func sendTestNotification() async throws {
