@@ -7,12 +7,20 @@ final class NotificationServiceTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 2_000_000_000)
 
     func testClockJumpDuringFirstAddSuppressesLaterClaimsAndCleansUpPendingRequest() async {
+        await checkClockJumpDuringAdd(by: 16 * 60)
+    }
+
+    func testClockRollbackBeyondThresholdSuppressesLaterClaimsAndCleansUpPendingRequest() async {
+        await checkClockJumpDuringAdd(by: -120)
+    }
+
+    private func checkClockJumpDuringAdd(by adjustment: TimeInterval) async {
         let clock = TestDateSource(now)
         let center = TestUserNotificationCenter()
         center.tracksRequestsAsPending = true
         let store = TestNotificationStateStore()
         let service = NotificationService(center: center, stateStore: store, currentDate: { clock.now })
-        center.beforeAdd = { clock.advance(by: 16 * 60) }
+        center.beforeAdd = { clock.advance(by: adjustment) }
         await service.evaluate([makeState(windowID: "one", resetAfter: 3600),
                                 makeState(windowID: "two", resetAfter: 3600)], now: now)
         XCTAssertEqual(center.requests.count, 1)
@@ -519,6 +527,37 @@ final class NotificationServiceTests: XCTestCase {
 
         XCTAssertTrue(center.pendingIdentifiers.isEmpty)
         XCTAssertEqual(center.removedIdentifiers.last, [staleCodexIdentifier, currentClaudeIdentifier])
+    }
+
+    func testPreferencesChangedDuringCleanupCannotReplayDisabledReset() async {
+        let (preferences, defaults, suiteName) = makePreferencesWithRemindersDisabled()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        preferences.setNotificationsEnabled(false)
+        let center = TestUserNotificationCenter()
+        let service = NotificationService(center: center, stateStore: TestNotificationStateStore(),
+                                          preferences: preferences)
+        let oldReset = now.addingTimeInterval(3600)
+        await service.evaluate([makeState(resetAt: oldReset, duration: .seconds(18000),
+                                          usedPercentage: 82, capturedAt: now)], now: now)
+        let capture = oldReset.addingTimeInterval(30)
+        func newCycle(at date: Date) -> ProviderState {
+            makeState(resetAt: oldReset.addingTimeInterval(18000), duration: .seconds(18000),
+                      usedPercentage: 1, capturedAt: date)
+        }
+        center.blocksPendingRequestLookups = true
+        let evaluation = Task {
+            await service.evaluate([newCycle(at: capture), .loading(.claude)], now: capture)
+        }
+        await center.waitForPendingLookupCount(2)
+        preferences.setNotificationsEnabled(true)
+        let change = Task { await service.preferencesDidChange() }
+        await center.waitForPendingLookupCount(3)
+        center.resumePendingRequestLookups()
+        await change.value
+        await evaluation.value
+        let next = capture.addingTimeInterval(60)
+        await service.evaluate([newCycle(at: next)], now: next)
+        XCTAssertTrue(center.requests.isEmpty)
     }
 
     func testGenuineLocalResetEmitsOneLocalizedCompletedNotification() async throws {

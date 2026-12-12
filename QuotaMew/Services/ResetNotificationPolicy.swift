@@ -307,7 +307,9 @@ struct ResetNotificationPolicy: Equatable, Sendable {
     }
 
     func canDeliver(_ decision: ResetNotificationDecision, at date: Date) -> Bool {
-        date < decision.resetAt && isFresh(capturedAt: decision.capturedAt, now: date)
+        date < decision.resetAt
+            && decision.resetAt.timeIntervalSince(date) <= TimeInterval(decision.thresholdMinutes) * 60
+            && isFresh(capturedAt: decision.capturedAt, now: date)
     }
 
     private func isFresh(capturedAt: Date, now: Date) -> Bool {

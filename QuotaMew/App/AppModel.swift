@@ -224,8 +224,7 @@ final class AppModel {
         }
         // ContinuousClock does not follow manual changes to the wall clock.
         guard let deadline = nextRefreshAt, scheduledRefreshTask != nil, !isSleeping else { return }
-        let bound = refreshPolicy.nextRefreshDelay(consecutiveFailureCount: consecutiveFailureCount)
-        scheduleRefresh(after: min(bound, max(0, deadline.timeIntervalSince(date))))
+        scheduleRefresh(after: deadline.timeIntervalSince(date))
     }
 
     func systemDidWake() {
@@ -425,7 +424,9 @@ final class AppModel {
             cancelScheduledRefresh(clearDeadline: true)
             return
         }
-        let deadline = now().addingTimeInterval(max(delay, 0))
+        // The clock may have moved backwards during sleep or notification evaluation.
+        let bound = refreshPolicy.nextRefreshDelay(consecutiveFailureCount: consecutiveFailureCount)
+        let deadline = now().addingTimeInterval(min(bound, max(delay, 0)))
         nextRefreshAt = deadline
 
         #if DEBUG
@@ -482,7 +483,7 @@ final class AppModel {
         if nextRefreshAt <= now() {
             requestRefresh()
         } else {
-            installScheduledRefresh(deadline: nextRefreshAt)
+            scheduleRefresh(after: nextRefreshAt.timeIntervalSince(now()))
         }
     }
 

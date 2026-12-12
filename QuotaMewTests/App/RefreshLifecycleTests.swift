@@ -30,6 +30,14 @@ final class RefreshLifecycleTests: XCTestCase {
     }
 
     func testScheduleWaitsForNotificationEvaluationWithoutLosingDeadline() async throws {
+        try await checkNotificationDelay(clockAdjustment: 60, expected: 840)
+    }
+
+    func testRollbackDuringNotificationEvaluationCannotExtendRefreshDelay() async throws {
+        try await checkNotificationDelay(clockAdjustment: -3600, expected: 900)
+    }
+
+    private func checkNotificationDelay(clockAdjustment: TimeInterval, expected: TimeInterval) async throws {
         let clock = TestDateSource(Date(timeIntervalSince1970: 2_000_000_000))
         let state = LifecycleProviderState(now: clock.current)
         let sleeper = ControlledRefreshSleeper()
@@ -51,13 +59,31 @@ final class RefreshLifecycleTests: XCTestCase {
         let activeRequestCount = await sleeper.activeRequestCount
         XCTAssertEqual(activeRequestCount, 0)
 
-        clock.advance(by: 60)
+        clock.advance(by: clockAdjustment)
         notifications.resumeEvaluation()
         await sleeper.waitForRequestCount(1)
 
         let latestDurationSeconds = await sleeper.latestDurationSeconds
         let scheduledDelay = try XCTUnwrap(latestDurationSeconds)
-        XCTAssertEqual(scheduledDelay, 14 * 60, accuracy: 0.01)
+        XCTAssertEqual(scheduledDelay, expected, accuracy: 0.01)
+        model.terminate()
+    }
+
+    func testRollbackWhileSleepingCannotExtendRefreshDelay() async {
+        let clock = TestDateSource(Date(timeIntervalSince1970: 2_000_000_000))
+        let sleeper = ControlledRefreshSleeper()
+        let model = makeModel(provider: LifecycleProvider(state: LifecycleProviderState(now: clock.current)),
+                              sleeper: sleeper, now: clock.current)
+        model.start()
+        await sleeper.waitForRequestCount(1)
+        model.systemWillSleep()
+        await sleeper.waitForActiveRequestCount(0)
+        clock.advance(by: -3600)
+        model.systemDidWake()
+        await sleeper.waitForRequestCount(2)
+        let delay = await sleeper.latestDurationSeconds
+        XCTAssertEqual(delay, 900)
+        model.terminate()
     }
 
     func testClockChangesRearmOneDeadlineWithoutExtendingTheRefreshInterval() async throws {

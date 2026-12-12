@@ -179,6 +179,14 @@ final class NotificationService: NotificationServicing {
             providerGenerations[state.providerID] = providerLifecycleGeneration(for: state.providerID)
         }
         prepareForLaunch()
+        // Commit the observation before preferences can invalidate delivery across an await.
+        // Provider enablement transitions independently clear their own baseline.
+        let localResetEvaluation = localResetDetector.evaluate(
+            providerStates.filter { providerGenerations[$0.providerID] != nil },
+            state: stateStore.loadLocalResetDetectionState(),
+            now: now
+        )
+        stateStore.saveLocalResetDetectionState(localResetEvaluation.state)
         await launchReconciliationTask?.value
         if providerStates.contains(where: { $0.providerID == .claude }) {
             clearGatedClaudeState()
@@ -191,15 +199,6 @@ final class NotificationService: NotificationServicing {
             isCurrentLifecycle(for: $0.providerID, generation: providerGenerations[$0.providerID])
         }
 
-        let localResetEvaluation = localResetDetector.evaluate(
-            enabledStates,
-            state: stateStore.loadLocalResetDetectionState(),
-            now: now
-        )
-        stateStore.saveLocalResetDetectionState(localResetEvaluation.state)
-
-        // Keep the detector baseline current while notifications are disabled so
-        // re-enabling cannot announce a reset that happened earlier.
         guard notificationPreferences.isEnabled else { return }
 
         let evaluation = policy.evaluate(
