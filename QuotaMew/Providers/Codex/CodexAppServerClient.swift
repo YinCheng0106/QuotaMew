@@ -377,38 +377,36 @@ actor CodexAppServerClient: CodexRateLimitsReading, CodexRuntimeDiagnosticReadin
         // Never buffer provider stderr in QuotaMew.
         process.standardError = FileHandle.nullDevice
 
+        let newConnectionID = UUID()
+        let connection: ManagedCodexConnection
         do {
-            try process.run()
+            connection = try lifecycle.launch {
+                try process.run()
+                return ManagedCodexConnection(
+                    process: process,
+                    input: standardInput.fileHandleForWriting,
+                    output: standardOutput.fileHandleForReading,
+                    maximumResponseBytes: maximumResponseBytes,
+                    onReaderFinished: { [weak self] in
+                        Task { await self?.readerFinished(connectionID: newConnectionID) }
+                    }
+                )
+            }
             hasStartedAppServerProcess = true
         } catch {
             try? standardInput.fileHandleForWriting.close()
             try? standardOutput.fileHandleForReading.close()
             process.standardInput = nil
             process.standardOutput = nil
+            if error is CancellationError { throw CancellationError() }
             throw CodexAppServerError.launchFailed
         }
-
         #if DEBUG
         RuntimeDiagnostics.shared.codexProcessStarted(process.processIdentifier)
         #endif
 
-        let newConnectionID = UUID()
-        let connection = ManagedCodexConnection(
-            process: process,
-            input: standardInput.fileHandleForWriting,
-            output: standardOutput.fileHandleForReading,
-            maximumResponseBytes: maximumResponseBytes,
-            onReaderFinished: { [weak self] in
-                Task { await self?.readerFinished(connectionID: newConnectionID) }
-            }
-        )
-
         do {
             try connection.writeInitialization(id: Self.initializeRequestID)
-            guard lifecycle.install(connection) else {
-                await connection.stop()
-                throw CancellationError()
-            }
             connectionID = newConnectionID
             connectionGeneration &+= 1
             #if DEBUG
@@ -418,7 +416,7 @@ actor CodexAppServerClient: CodexRateLimitsReading, CodexRuntimeDiagnosticReadin
             #endif
             return connection
         } catch {
-            await connection.stop()
+            await disconnect(connection)
             throw error
         }
     }
@@ -469,10 +467,11 @@ actor CodexAppServerClient: CodexRateLimitsReading, CodexRuntimeDiagnosticReadin
         let handler = activityInvalidation.handler
         // Publish the barrier before yielding the actor. An idle EOF can race both
         // shutdown and a replacement request, even if no RPC is active.
-        continuityBarrier = Task {
+        continuityBarrier = Task { [lifecycle] in
             async let stopped: Void = connection.stop()
             if let handler { await handler() }
             await stopped
+            lifecycle.didStop(connection)
         }
     }
 
@@ -547,6 +546,7 @@ private final class CodexConnectionLifecycle: @unchecked Sendable {
     private let lock = NSLock()
     private let notificationCenter: NotificationCenter
     private var currentConnection: ManagedCodexConnection?
+    private var retiring: ManagedCodexConnection?
     private var terminationObserver: NSObjectProtocol?
     private var isShutdown = false
 
@@ -572,42 +572,56 @@ private final class CodexConnectionLifecycle: @unchecked Sendable {
         lock.withLock { currentConnection }
     }
 
-    func install(_ connection: ManagedCodexConnection) -> Bool {
-        let installation: (accepted: Bool, oldConnection: ManagedCodexConnection?) = lock.withLock {
-            guard !isShutdown else { return (accepted: false, oldConnection: nil) }
-            let oldConnection = currentConnection
+    // Publish the process before termination can observe the gap after process.run().
+    // Do not perform RPC writes or wait for shutdown under this lock.
+    func launch(_ create: () throws -> ManagedCodexConnection) throws -> ManagedCodexConnection {
+        try lock.withLock {
+            guard !isShutdown, currentConnection == nil, retiring == nil else { throw CancellationError() }
+            let connection = try create()
             currentConnection = connection
-            return (accepted: true, oldConnection: oldConnection)
+            return connection
         }
-        installation.oldConnection?.requestStop()
-        return installation.accepted
     }
 
     func remove(_ connection: ManagedCodexConnection) -> Bool {
         lock.withLock {
             guard currentConnection === connection else { return false }
+            retiring = connection
             currentConnection = nil
             return true
         }
     }
 
     func takeConnection() -> ManagedCodexConnection? {
+        lock.withLock { retireCurrent() }
+    }
+
+    private func retireCurrent() -> ManagedCodexConnection? {
+        guard let currentConnection else { return nil }
+        retiring = currentConnection
+        self.currentConnection = nil
+        return currentConnection
+    }
+
+    func didStop(_ connection: ManagedCodexConnection) {
         lock.withLock {
-            defer { currentConnection = nil }
-            return currentConnection
+            if retiring === connection { retiring = nil }
         }
     }
 
     func beginShutdown() -> ManagedCodexConnection? {
         lock.withLock {
             isShutdown = true
-            defer { currentConnection = nil }
-            return currentConnection
+            return retireCurrent()
         }
     }
 
     private func shutdownSynchronously() {
-        beginShutdown()?.requestStop()
+        let connection = lock.withLock {
+            isShutdown = true
+            return retireCurrent() ?? retiring
+        }
+        connection?.stopForApplicationTermination()
     }
 }
 
@@ -646,6 +660,7 @@ private final class ManagedCodexConnection: @unchecked Sendable {
     private let expectedResponse = ExpectedCodexResponse()
     private let stdoutTask: Task<Void, Never>
 
+    private let stopQueue = DispatchQueue(label: "dev.quotapulse.codex.stop")
     private var didRequestStop = false
     private var didFinishStop = false
     private var stopWaiters: [CheckedContinuation<Void, Never>] = []
@@ -668,6 +683,10 @@ private final class ManagedCodexConnection: @unchecked Sendable {
         responses = channel.stream
         responseContinuation = channel.continuation
 
+        #if DEBUG
+        let readerPID = process.processIdentifier
+        RuntimeDiagnostics.shared.codexStdoutReaderStarted(processID: readerPID)
+        #endif
         let expectedResponse = expectedResponse
         stdoutTask = Task.detached(priority: .utility) {
             await CodexStdoutReader.run(
@@ -676,18 +695,15 @@ private final class ManagedCodexConnection: @unchecked Sendable {
                 expectedResponse: expectedResponse,
                 continuation: channel.continuation
             )
+            #if DEBUG
+            RuntimeDiagnostics.shared.codexStdoutReaderStopped(processID: readerPID)
+            #endif
             onReaderFinished()
         }
-
-        #if DEBUG
-        RuntimeDiagnostics.shared.codexStdoutReaderStarted(
-            processID: process.processIdentifier
-        )
-        #endif
     }
 
     deinit {
-        requestStop()
+        if !didRequestStop { finishStop() }
     }
 
     var isHealthy: Bool {
@@ -762,21 +778,14 @@ private final class ManagedCodexConnection: @unchecked Sendable {
         requestStopAsynchronously()
     }
 
-    func requestStop() {
-        guard claimStop() else { return }
-        finishStop()
-    }
-
-    private func claimStop() -> Bool {
-        condition.withLock {
-            guard !didRequestStop else { return false }
-            didRequestStop = true
-            return true
-        }
+    // Application termination cannot yield to the actor. Join the dedicated
+    // teardown queue even when cancellation or EOF already owns the stop.
+    func stopForApplicationTermination() {
+        requestStopAsynchronously()
+        stopQueue.sync {}
     }
 
     private func finishStop() {
-
         #if DEBUG
         RuntimeDiagnostics.shared.codexConnectionStopping(
             processID: process.processIdentifier
@@ -826,18 +835,15 @@ private final class ManagedCodexConnection: @unchecked Sendable {
             if finished { continuation.resume() }
         }
         await stdoutTask.value
-        #if DEBUG
-        RuntimeDiagnostics.shared.codexStdoutReaderStopped(
-            processID: process.processIdentifier
-        )
-        #endif
     }
 
-    // Keep the bounded TERM grace period and waitUntilExit off cooperative
-    // executors. Only synchronous application termination/deinit may own it inline.
+    // Enqueue while claiming ownership so a synchronous join cannot overtake it.
     func requestStopAsynchronously() {
-        guard claimStop() else { return }
-        DispatchQueue.global().async { self.finishStop() }
+        condition.withLock {
+            guard !didRequestStop else { return }
+            didRequestStop = true
+            stopQueue.async { self.finishStop() }
+        }
     }
 
     private var timedOut: Bool {

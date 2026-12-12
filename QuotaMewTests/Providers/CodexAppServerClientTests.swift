@@ -162,6 +162,33 @@ final class CodexAppServerClientTests: XCTestCase {
         await client.shutdown()
     }
 
+    func testTerminationAlsoReapsRetiringChildAfterIdleEOF() async throws {
+        let directory = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let pidURL = directory.appending(path: "pid")
+        let center = NotificationCenter()
+        let script = #"""
+        trap '' TERM
+        printf '%s' "$$" > "$0"
+        for line in 1 2 3; do IFS= read -r request; done
+        printf '%s\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":25}}}}'
+        while [ ! -f "$0.go" ]; do /bin/sleep 0.01; done
+        exec 1>&-
+        exec /bin/sleep 5
+        """#
+        let client = CodexAppServerClient(executableURL: URL(fileURLWithPath: "/bin/sh"),
+            arguments: ["-c", script, pidURL.path], timeout: .seconds(2), notificationCenter: center)
+        let invalidated = expectation(description: "EOF invalidated activity")
+        client.setActivityInvalidationHandler { invalidated.fulfill() }
+        _ = try await client.readRateLimits()
+        let pid = try processID(at: pidURL)
+        try Data().write(to: pidURL.appendingPathExtension("go"))
+        await fulfillment(of: [invalidated], timeout: 3)
+        center.post(name: NSApplication.willTerminateNotification, object: nil)
+        XCTAssertTrue(isReaped(pid))
+        await client.shutdown()
+    }
+
     func testReadsDocumentedRateLimitResponseFromProcess() async throws {
         let script = #"""
         IFS= read -r initialize
