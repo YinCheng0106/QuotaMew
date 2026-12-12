@@ -115,6 +115,7 @@ final class NotificationService: NotificationServicing {
     private var authorizationRequestTask: Task<Bool, Never>?
     private var providerLifecycleStates: [ProviderID: ProviderLifecycleState] = [:]
     private var providerCleanupTasks: [ProviderID: Task<Void, Never>] = [:]
+    private var pendingProviderCleanups: Set<ProviderID> = []
     private var launchReconciliationTask: Task<Void, Never>?
     private var hasReconciledPendingRequestsForLaunch = false
 
@@ -365,11 +366,17 @@ final class NotificationService: NotificationServicing {
     }
 
     private func scheduleProviderCleanup(_ providerID: ProviderID) {
+        pendingProviderCleanups.insert(providerID)
         guard providerCleanupTasks[providerID] == nil else { return }
         let center = center
         providerCleanupTasks[providerID] = Task { @MainActor [weak self] in
-            let identifiers = await center.pendingRequestIdentifiers()
-            self?.completeProviderCleanup(providerID, identifiers: identifiers)
+            // A lookup can return a snapshot taken before another disable. Coalesce
+            // transitions before each lookup, then drain any that arrived during it.
+            while self?.pendingProviderCleanups.remove(providerID) != nil {
+                let identifiers = await center.pendingRequestIdentifiers()
+                self?.completeProviderCleanup(providerID, identifiers: identifiers)
+            }
+            self?.providerCleanupTasks[providerID] = nil
         }
     }
 
@@ -421,8 +428,9 @@ final class NotificationService: NotificationServicing {
             }
 
             let center = center
-            let task = Task { @MainActor in
-                (try? await center.requestAuthorization()) == true
+            let task = Task { @MainActor [weak self] in
+                guard let self, self.preferences?.notificationPreferences.isEnabled != false else { return false }
+                return (try? await center.requestAuthorization()) == true
             }
             authorizationRequestTask = task
             let isAuthorized = await task.value
@@ -497,8 +505,6 @@ final class NotificationService: NotificationServicing {
         _ providerID: ProviderID,
         identifiers: [String]
     ) {
-        providerCleanupTasks[providerID] = nil
-
         let identifiersToRemove = identifiers.filter {
             guard isQuotaResetIdentifier($0, for: providerID) else { return false }
             guard isProviderEligibleForNotifications(providerID) else { return true }

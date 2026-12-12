@@ -330,6 +330,22 @@ final class NotificationServiceTests: XCTestCase {
         XCTAssertEqual(center.requests.count, 1)
     }
 
+    func testDisablingNotificationsDuringStatusLookupPreventsLatePrompt() async {
+        let name = "PermissionRace-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let preferences = SettingsStore(defaults: defaults)
+        preferences.setNotificationsEnabled(true)
+        let center = TestUserNotificationCenter(status: .notDetermined)
+        center.onStatusLookup = { preferences.setNotificationsEnabled(false) }
+        let service = NotificationService(center: center, stateStore: TestNotificationStateStore(),
+                                          preferences: preferences)
+        let status = await service.requestAuthorization()
+        XCTAssertFalse(preferences.areNotificationsEnabled)
+        XCTAssertEqual(status, .notDetermined)
+        XCTAssertEqual(center.authorizationRequestCount, 0)
+    }
+
     func testExplicitPermissionRequestDoesNotEvaluateOrDeliverSnapshots() async {
         let clock = TestDateSource(now)
         let center = TestUserNotificationCenter(status: .notDetermined)
@@ -964,6 +980,25 @@ final class NotificationServiceTests: XCTestCase {
         XCTAssertFalse(center.removedIdentifiers.joined().contains(currentIdentifier ?? ""))
     }
 
+    func testSecondDisableRechecksPendingRequestsAfterStaleLookup() async {
+        let center = TestUserNotificationCenter()
+        center.tracksRequestsAsPending = true
+        let service = NotificationService(center: center, stateStore: TestNotificationStateStore())
+        await service.evaluate([], now: now)
+        center.snapshotBeforeBlocking = true
+        center.blocksPendingRequestLookups = true
+        service.providerEnablementDidChange(.codex, isEnabled: false)
+        await center.waitForPendingLookupCount(2)
+        service.providerEnablementDidChange(.codex, isEnabled: true)
+        await service.evaluate([makeState(resetAfter: 6 * 3_600)], now: now)
+        XCTAssertEqual(center.pendingIdentifiers.count, 1)
+        service.providerEnablementDidChange(.codex, isEnabled: false)
+        center.resumePendingRequestLookups()
+        await service.waitForProviderCleanupForTesting(.codex)
+        XCTAssertTrue(center.pendingIdentifiers.isEmpty)
+        XCTAssertEqual(center.pendingLookupCount, 3)
+    }
+
     func testDisableEnableDisableConvergesToDisabledAndRemovesEnabledGeneration() async {
         let center = TestUserNotificationCenter()
         center.tracksRequestsAsPending = true
@@ -1476,11 +1511,13 @@ private final class TestUserNotificationCenter: UserNotificationCentering {
     private(set) var removedIdentifiers: [[String]] = []
     var authorizationResult = true
     var yieldsBeforeReturningAuthorizationStatus = false
+    var onStatusLookup: (() -> Void)?
     var onRequestAuthorization: (() -> Void)?
     var pendingIdentifiers: [String] = []
     var tracksRequestsAsPending = false
     var beforeAdd: (() async -> Void)?
     var blocksPendingRequestLookups = false
+    var snapshotBeforeBlocking = false
     private(set) var pendingLookupCount = 0
     private var pendingLookupContinuations: [CheckedContinuation<Void, Never>] = []
     private var pendingLookupWaiters: [(Int, CheckedContinuation<Void, Never>)] = []
@@ -1491,6 +1528,7 @@ private final class TestUserNotificationCenter: UserNotificationCentering {
     }
 
     func authorizationStatus() async -> NotificationAuthorizationStatus {
+        onStatusLookup?()
         if yieldsBeforeReturningAuthorizationStatus {
             await Task.yield()
         }
@@ -1522,6 +1560,7 @@ private final class TestUserNotificationCenter: UserNotificationCentering {
     }
 
     func pendingRequestIdentifiers() async -> [String] {
+        let snapshot = snapshotBeforeBlocking ? pendingIdentifiers : nil
         pendingLookupCount += 1
         resumePendingLookupWaiters()
         if blocksPendingRequestLookups {
@@ -1529,7 +1568,7 @@ private final class TestUserNotificationCenter: UserNotificationCentering {
                 pendingLookupContinuations.append(continuation)
             }
         }
-        return pendingIdentifiers
+        return snapshot ?? pendingIdentifiers
     }
 
     func waitForPendingLookupCount(_ count: Int) async {
