@@ -134,7 +134,7 @@ QuotaMew 在本機處理用量資料，不需要 QuotaMew 帳號、後端、分�
 
 QuotaMew 優先採用事件驅動更新、保守的刷新週期、有上限的 process output，以及同一時間只進行一個合併後的刷新。倒數畫面本身不會觸發 provider request。
 
-在開發機約一小時的測試中，QuotaMew 閒置記憶體維持在約 48 MB；開啟選單或「設定」時曾短暫到約 70 MB，刷新時則短暫增加約 10–20 MB，之後都會往基準值回落。觀察到的閒置 CPU 接近 0%。這些是單一開發環境的觀察結果，不是所有環境的保證；量測條件與限制請參閱 [docs/PERFORMANCE.md](docs/PERFORMANCE.md)。
+[早期開發機測試](docs/PERFORMANCE.md)的閒置記憶體約 48 MB。本次[隔離 Release 合成測試](docs/PRODUCT_COMPLETION_PROGRAM.md)在開啟帳號活動前的 RSS 約 57.7 MB，反覆開關視窗後約 117.0 MB。兩次的工作負載與量測方式不同，50 MB 目標仍未達成。
 
 ## Provider 相容性疑難排解
 

@@ -134,7 +134,7 @@ These statements describe QuotaMew's implementation boundary. They do not overri
 
 QuotaMew favors event-driven updates, a conservative refresh cadence, bounded process output, and one coalesced refresh at a time. Countdown presentation does not trigger provider requests.
 
-In approximately one hour of development-machine testing, QuotaMew idle memory remained around 48 MB. Opening the menu or Settings temporarily reached about 70 MB, and refreshes temporarily added roughly 10–20 MB before returning toward baseline. Idle CPU was observed near zero. These are observations from one development environment, not universal guarantees. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for conditions and limitations.
+An [earlier development-machine run](docs/PERFORMANCE.md) measured about 48 MB at idle. The current [isolated Release exercise](docs/PRODUCT_COMPLETION_PROGRAM.md) measured 57.7 MB RSS before opening Activity and 117.0 MB after repeated window use. The workloads and measurement methods differ. The 50 MB goal remains open.
 
 ## Provider compatibility troubleshooting
 
