@@ -31,7 +31,20 @@ if [[ $# == 0 ]]; then
     release="$root/release"
     results="$root/tests.xcresult"
     build Debug "$debug" clean build
-    build Debug "$debug" test -resultBundlePath "$results"
+    if build Debug "$debug" test -resultBundlePath "$results" >/dev/null 2>&1; then
+        :
+    else
+        status=$?
+        echo "XCTest failed (xcodebuild $status). Bounded failure summary:" >&2
+        xcrun xcresulttool get test-results summary --path "$results" 2>/dev/null |
+            python3 -B script/verify_results.py --failures >&2 || echo "Summary unavailable." >&2
+        if (cd / && /usr/bin/python3 -c 'import json, selectors, signal') >/dev/null 2>&1; then
+            echo "Fixture runtime imports succeeded outside XCTest." >&2
+        else
+            echo "Fixture runtime imports failed outside XCTest (status $?)." >&2
+        fi
+        exit "$status"
+    fi
     build Release "$release" clean build
 elif [[ $# == 4 && $1 == --check-existing ]]; then
     echo "Rechecking existing products and results. Source revision is not attested."

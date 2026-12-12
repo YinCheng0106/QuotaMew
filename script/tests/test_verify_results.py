@@ -4,10 +4,22 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from verify_results import EXPECTED_SKIPS, verify
+from verify_results import EXPECTED_SKIPS, failure_lines, verify
 
 
 class ResultGateTests(unittest.TestCase):
+    def test_failure_summary_is_bounded_and_drops_untrusted_text(self):
+        failure = dict(testIdentifierString="CodexMultiMethodTransportTests/testTransport()",
+                       failureText='failed: caught error: "fixtureNoStartup"')
+        private = dict(failure, failureText="private-sentinel /private/path")
+        invalid = dict(failure, testIdentifierString="test\n::warning::private-sentinel")
+        lines = failure_lines({"testFailures": [failure, private, invalid] * 100})
+        self.assertLessEqual(len(lines), 32)
+        self.assertIn("CodexMultiMethodTransportTests/testTransport() fixtureNoStartup", lines)
+        self.assertIn("CodexMultiMethodTransportTests/testTransport() unclassified", lines)
+        self.assertNotIn("private", " ".join(lines))
+        self.assertNotIn("::", " ".join(lines))
+
     def test_explicit_skips_do_not_count_as_passes(self):
         def case(name, result):
             return dict(nodeType="Test Case", nodeIdentifier=name, result=result)

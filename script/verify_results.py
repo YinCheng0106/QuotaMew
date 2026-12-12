@@ -1,5 +1,6 @@
 """Check xcresulttool's JSON test tree without printing provider data or test failures."""
 import json
+import re
 import sys
 
 EXPECTED_SKIPS = frozenset({
@@ -11,6 +12,21 @@ EXPECTED_SKIPS = frozenset({
     "CodexTokenActivitySourceTests/testLiveCodexActivityAdapterWhenExplicitlyEnabled()",
     "NotificationServiceTests/testLiveDevelopmentNotificationWhenExplicitlyEnabled()",
 })
+
+
+def failure_lines(summary):
+    """Only accept XCTest identifiers and known error cases. Never print failureText."""
+    lines = []
+    for item in summary["testFailures"][:32]:
+        name = item.get("testIdentifierString", "")
+        if not re.fullmatch(r"[A-Za-z_]\w{0,90}Tests/test\w{1,160}\(\)", name, re.ASCII):
+            continue
+        error = re.fullmatch(
+            r'failed: caught error: "(fixtureRuntimeMissing|fixtureScriptMissing|fixtureDirectory|'
+            r'fixtureLaunchFailed|fixtureNoStartup|fixtureOpeningPipes|fixtureAwaitingInit|'
+            r'fixtureAwaitingRPC|fixtureEventWritten|deadline|pipe|noRequest)"', item.get("failureText", ""))
+        lines.append(name + " " + (error[1] if error else "unclassified"))
+    return lines
 
 
 def verify(tree, inventory):
@@ -48,6 +64,10 @@ if __name__ == "__main__":
     try:
         maximum = 16 * 1024 * 1024
         data = sys.stdin.buffer.read(maximum + 1)
+        if sys.argv[1:] == ["--failures"] and len(data) <= maximum:
+            for line in failure_lines(json.loads(data)):
+                print("Failed:", line)
+            sys.exit(0)
         if len(sys.argv) != 2:
             raise ValueError
         with open(sys.argv[1], "rb") as source:
