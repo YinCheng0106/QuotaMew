@@ -1,5 +1,7 @@
 # QuotaMew 接手清單 · 2026-12-13
 
+> **後續整合**　原始結果已固定在兩個儲存庫各自的 `refs/checkpoints/beta-2/pre-integration`。從 App `review/beta-2-integration` 和網站 `review/release-snapshot-integrity` 接續。五項 Codex 唯讀測試已在隔離 Debug 身分執行。下一步及仍需授權的關卡見[beta.2 整合報告](BETA_2_INTEGRATION_REPORT.md)。下列分支與待辦是原計畫結束時的紀錄。
+
 先讀[工程紀錄](PRODUCT_COMPLETION_PROGRAM.md)與[來源決策](providers/2026-12-revalidation.md)。保持現有 stable v0.2.0 (5) 和 preview v0.3.0-beta.1 (6)。開發版 0.3.0 (7) 未封裝、未發布。僅建議在真實驗收後準備以 Codex 可靠性為主的內部候選，暫不發布 1.0。
 
 ## 位置與整合

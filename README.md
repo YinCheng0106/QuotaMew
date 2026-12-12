@@ -134,11 +134,11 @@ These statements describe QuotaMew's implementation boundary. They do not overri
 
 QuotaMew favors event-driven updates, a conservative refresh cadence, bounded process output, and one coalesced refresh at a time. Countdown presentation does not trigger provider requests.
 
-An [earlier development-machine run](docs/PERFORMANCE.md) measured about 48 MB at idle. The current [isolated Release exercise](docs/PRODUCT_COMPLETION_PROGRAM.md) measured 57.7 MB RSS before opening Activity and 117.0 MB after repeated window use. The workloads and measurement methods differ. The 50 MB goal remains open.
+An [earlier development-machine run](docs/PERFORMANCE.md) measured about 48 MB at idle. The [completion program](docs/PRODUCT_COMPLETION_PROGRAM.md) measured 57.7 MB RSS before opening Activity and 117.0 MB after repeated window use. See the [beta.2 measurements](docs/BETA_2_INTEGRATION_REPORT.md) for the isolated workload and its limitations. The 50 MB goal remains open.
 
 ## Provider compatibility troubleshooting
 
-If provider usage becomes unavailable, open **Settings → Diagnostics** and select **Copy Diagnostics**. Paste the English report into the GitHub issue. The report contains only allowlisted version, system, provider, runtime, connection, refresh, and metadata-availability fields; it excludes credentials, prompts, sessions, project data, private paths, raw provider responses, and exact quota percentages.
+If provider usage becomes unavailable, open **Settings → General → Diagnostics** and select **Copy Diagnostics**. Review the English report before sharing it. The report includes only approved version, system, provider, runtime, connection, refresh and metadata-availability fields. It excludes credentials, prompts, sessions, project data, private paths, raw provider responses and quota percentages.
 
 Do not attach raw app-server output, Codex session files, authentication files, or broad system logs.
 
@@ -153,7 +153,7 @@ Do not attach raw app-server output, Codex session files, authentication files, 
 - No iPhone app
 - Official external Reset Intelligence feed ingestion is not implemented
 
-## Beta 3 menu bar presentation
+## Menu bar presentation
 
 The menu bar can show one selected quota in Single mode or both regular windows in Overview mode. `5H` means the 5-hour quota, `W` means Weekly, and `R` means Luna Reserve. For example, Remaining may appear as `5H 86% · W 71%`; Used presents the complementary values, such as `5H 14% · W 29%`. These are presentation modes and do not change provider quota data.
 
@@ -161,11 +161,11 @@ Luna Reserve is an additional quota bucket observed from Codex data and presente
 
 ## Roadmap
 
-The Beta 3 release uses shared **5-hour / Weekly** window names in Dashboard, VoiceOver, and notifications, based on exact normalized durations. Unknown durations use a safe generic name. **Luna Reserve** appears as a compact secondary row while regular Codex quota is usable; it expands when a fresh, valid regular window is exhausted. This is a display rule, not a claim that Reserve is active or usable. Reserve never replaces the regular menu-bar metric and does not send reset notifications.
+The Dashboard, VoiceOver labels and notifications use **5-hour** and **Weekly** for matching durations. The provider can omit either window or Reserve. A missing selection shows a dash. Reserve never replaces the regular menu-bar metric and does not send reset notifications.
 
-Left-click toggles Dashboard. Right-click opens a native menu with **Refresh Now**, **Settings…**, and **Quit QuotaMew**, using the existing refresh, Settings scene, and normal termination paths.
+Left-click toggles Dashboard. Right-click opens the native menu for refresh, settings and quit. The Account Activity preview adds **Account Activity…** to this menu.
 
-The development branch includes Activity Insights, the experimental Claude foundation and reliability fixes. See the [engineering report](docs/PRODUCT_COMPLETION_PROGRAM.md) and [roadmap](ROADMAP.md). Forecasts, quota history, external announcements and automatic updates remain outside the release.
+Activity Insights has merged into main and is not included in the public preview. The [beta.2 integration report](docs/BETA_2_INTEGRATION_REPORT.md) covers the proposed reliability changes and experimental Claude foundation under local review. Quota history, pacing, predictions, additional providers and automatic updates remain outside this preview. See the [roadmap](ROADMAP.md).
 
 ## Contributing
 

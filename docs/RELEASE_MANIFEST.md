@@ -6,8 +6,7 @@
 
 ## 權威契約與相容性清單
 
-讀取的網站契約：`YinCheng0106/quotamew-docs` commit
-`307c976728564fb440ade813594d20e797fa1d37`：
+網站契約位於 `YinCheng0106/quotamew-docs`。初始檢查點為 `307c976728564fb440ade813594d20e797fa1d37`，beta.2 交叉測試使用 `0ff197bbfd94c187f84990fc6c01068a7eb6313c`。
 
 - `scripts/releases/contract.ts`：`manifestFilename`、`mergeManifest`、`githubFacts`。
 - `src/lib/release-metadata.ts`：型別、平台／build／signing 驗證。
@@ -213,6 +212,10 @@ Developer ID 合成 metadata 與合成 GitHub facts；包含 malformed/unknown f
   distribution policy，才開始版本準備與候選建置。
 
 ## 新候選與故障復原（2026-12）
+
+本機提案為 `v0.3.0-beta.2`，bundle core `0.3.0`、build `7`。該編號目前僅配置給開發版，未建立此次散布候選。正式封裝前仍須重新確認所有發行機的保留紀錄，衝突時停止。見[整合報告](BETA_2_INTEGRATION_REPORT.md)。
+
+本機封裝在同一個 dist 目錄以非阻塞獨佔鎖核對保留檔並建立新紀錄。已有同號或更高編號，或保留檔名異常，均拒絕建立。公開 checksum 與保留紀錄採獨立 inode。驗證簽章時保留整體 strict 驗證，另以每個 Mach-O 架構分別擷取識別碼、團隊及類別證據，Developer ID 還須逐一確認 runtime 與 timestamp。簽署或公證門檻沒有放寬。
 
 1. 比對 [GitHub Releases](https://docs.github.com/en/rest/releases/releases)、網站快照、所有未發布候選及本機 `dist/.quotamew-build-*.sha256`。選定嚴格較高且未用的 build。新工作環境若遺失本機紀錄須先復核其他發行機的候選清單。發布後一併推進 `LAST_TAG`、`LAST_BUILD`、`LAST_DIGEST` 和版本測試。本機排重無法替代跨機發行紀錄。
 2. 用 `python3 -B script/check_builds.py <Debug.app路徑> <Release.app路徑>` 檢查兩份實際名為 QuotaMew.app 的產品、選單列屬性、ID、版本、執行權、主程式與 helper 每個 slice 的架構和 macOS 14.0 最低版本。允許 ad hoc 僅供本機完整性測試。獨立核對授權團隊後，透過該次程序的 `QUOTAMEW_EXPECTED_TEAM_ID` 提供預期 Team ID，禁止從待驗證檔案推導。

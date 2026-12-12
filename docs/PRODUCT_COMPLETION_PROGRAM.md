@@ -1,5 +1,7 @@
 # QuotaMew — Road to Production 1.0
 
+> 此處保留原計畫的結果與當時限制。後續實際 Codex、分支保存、資源量測與送審狀態見[beta.2 整合報告](BETA_2_INTEGRATION_REPORT.md)。
+
 2026-12-13 工程紀錄。目標為提高下一版候選品質，沒有發布、合併或部署。公開狀態以 GitHub Releases 為準，實作狀態以本分支為準。
 
 ## 相依順序與驗收方式

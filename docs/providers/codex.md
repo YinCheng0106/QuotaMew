@@ -173,12 +173,13 @@ ChatGPT.app bundle 內的 Codex binary path 屬於 packaging detail，官方文�
 `CodexProvider` 與 `CodexAppServerClient` 已加入資料層，並透過共用 `UsageProvider`、`UsageService` 與 `ProviderState` 接到 UI：
 
 - 不自行組裝 shell 指令或啟動 login shell；若套件宣告的入口是 OpenAI 提供的 shell launcher，仍由 `Process` 直接啟動該入口
-- 只傳送 `initialize`、`initialized` 與 `account/rateLimits/read`
+- 依 [Codex app-server](https://learn.chatgpt.com/docs/app-server) 先送 `initialize`，核對回應 ID、成功結果與非空的 userAgent，再送 `initialized` 與 `account/rateLimits/read`。未接受初始化就中止。Debug 驗收僅從 userAgent 取格式受限的數字版號，不保留完整字串。
+- 帳號活動另行啟用後以 `account/usage/read` 重用健康連線，僅依來源日期呈現。真實可得性及樣本限制見[驗收紀錄](../BETA_2_INTEGRATION_REPORT.md)。
 - 不開啟 `experimentalApi`
 - 支援 single-bucket 與 multi-bucket response
 - 支援 primary 與 secondary windows
 - 保留 provider 回傳的 percentage，不自行估算；只有既有 UI domain 在繪製時 clamp
-- 5 秒 timeout
+- 握手與該次額度 RPC 共用 5 秒期限，Activity RPC 另有 2 秒期限。失效清除與子程序回收時間另計。
 - 每行最多接受 1 MiB stdout；response channel 最多緩衝一筆目標回應
 - stderr 丟棄，不保留可能敏感的 command output
 - 健康時重用唯一 app-server child 與唯一 stdout reader task

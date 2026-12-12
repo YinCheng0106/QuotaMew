@@ -134,11 +134,11 @@ QuotaMew 在本機處理用量資料，不需要 QuotaMew 帳號、後端、分�
 
 QuotaMew 優先採用事件驅動更新、保守的刷新週期、有上限的 process output，以及同一時間只進行一個合併後的刷新。倒數畫面本身不會觸發 provider request。
 
-[早期開發機測試](docs/PERFORMANCE.md)的閒置記憶體約 48 MB。本次[隔離 Release 合成測試](docs/PRODUCT_COMPLETION_PROGRAM.md)在開啟帳號活動前的 RSS 約 57.7 MB，反覆開關視窗後約 117.0 MB。兩次的工作負載與量測方式不同，50 MB 目標仍未達成。
+[早期開發機測試](docs/PERFORMANCE.md)的閒置記憶體約 48 MB。[前次隔離 Release 合成測試](docs/PRODUCT_COMPLETION_PROGRAM.md)在開啟帳號活動前的 RSS 約 57.7 MB，反覆開關視窗後約 117.0 MB。新一輪的工作負載與限制見[候選整合報告](docs/BETA_2_INTEGRATION_REPORT.md)。50 MB 目標仍未達成。
 
 ## Provider 相容性疑難排解
 
-如果 provider 用量變成無法取得，請開啟**「設定」→「診斷」**並選擇**「複製診斷資訊」**，再把英文報告貼到 GitHub Issue。報告只包含 allowlist 允許的版本、系統、provider、runtime、連線、刷新與 metadata 可用狀態；不包含憑證、prompt、session、專案資料、私密路徑、原始 provider 回應或實際額度百分比。
+若無法取得用量，請開啟**「設定」→「一般」→「診斷」**，選擇**「複製診斷資訊」**，分享前先檢閱英文報告。報告只包含允許的版本、系統、提供者、執行環境、連線、刷新與中繼資料可用狀態，不包含憑證、提示詞、工作階段、專案資料、私密路徑、原始回應或實際額度百分比。
 
 請勿附上原始 app-server output、Codex session 檔、驗證檔案或範圍過大的系統 log。
 
@@ -153,7 +153,7 @@ QuotaMew 優先採用事件驅動更新、保守的刷新週期、有上限的 p
 - 沒有 iPhone App
 - 尚未實作官方外部 Reset Intelligence feed 擷取
 
-## Beta 3 選單列呈現
+## 選單列呈現
 
 選單列可以在 Single 模式顯示一個指定額度，也可以在 Overview 模式同時顯示兩個一般額度視窗。`5H` 代表 5 小時額度，`W` 代表每週額度，`R` 代表 Luna Reserve。例如「剩餘」可能顯示為 `5H 86% · W 71%`；「已使用」則可能顯示為 `5H 14% · W 29%`。這些是呈現模式，不會改變 Provider 的額度資料。
 
@@ -161,11 +161,11 @@ Luna Reserve 是從 Codex 資料觀察到的額外額度 bucket，由 QuotaMew �
 
 ## 路線圖
 
-Beta 3 依精確的正規化 duration，讓 Dashboard、VoiceOver 與通知共用「**5 小時／每週**」名稱；未知長度採安全的通用名稱。**Luna Reserve** 平常以次要精簡列呈現，只有新鮮、有效的一般 Codex 視窗耗盡時才展開。這是顯示規則，不代表 Reserve 已啟用或保證可用；它不取代選單列的一般額度，也不發送重設通知。
+Dashboard、VoiceOver 與通知依視窗長度共用「**5 小時／每週**」名稱。來源可能沒有回報某個視窗或 Reserve。選定的額度缺值時顯示破折號。Reserve 不取代選單列的一般額度，也不發送重設通知。
 
-左鍵維持切換 Dashboard；右鍵開啟原生選單，提供「**立即重新整理**」、「**設定…**」與「**退出 QuotaMew**」，沿用既有刷新、Settings scene 與正常結束流程。
+左鍵切換 Dashboard，右鍵開啟原生選單，可立即重新整理、開啟設定或退出。提供帳號活動的預覽版也會在這裡顯示「帳號活動…」。
 
-開發分支包含帳號活動洞察、Claude 實驗性基礎與可靠性修正。請見[產品工程紀錄](docs/PRODUCT_COMPLETION_PROGRAM.md)及[路線圖](ROADMAP.md)。尚未提供預測、額度歷史、外部公告或自動更新。
+帳號活動洞察已合併至 main，尚未納入公開預覽版。[beta.2 整合報告](docs/BETA_2_INTEGRATION_REPORT.md)說明本機待審的可靠性修正與 Claude 實驗性基礎。額度歷史、用量節奏、預測、其他提供者與自動更新均不在這次預覽範圍。詳見[路線圖](ROADMAP.md)。
 
 ## 參與貢獻
 

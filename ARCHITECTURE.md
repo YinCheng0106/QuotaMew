@@ -1,5 +1,7 @@
 # QuotaMew 架構
 
+> 目前依第 16、17 節及[候選整合報告](docs/BETA_2_INTEGRATION_REPORT.md)判定。各里程碑保留當時的實作階段，Activity 的連線失效行為依 M5，Insights 已進 main。
+
 狀態：Milestone 1 實作基準、Codex provider core、Claude Code snapshot provider core、共用應用程式整合、v0.1 reset reminders、provider-agnostic 本機 reset detection、production privacy-safe compatibility diagnostics，以及 provider visibility／disabled semantics，2026-08-31。Production `AppDependencies` 已透過 `UsageProvider` 接入兩個 adapters；SwiftUI previews 保持 mock-only。2026-10-05 Claude passive bridge core／M3 source lifecycle 已完成 synthetic 驗證，opt-in activation／M2B live acceptance 仍 deferred；外部 Reset Intelligence feed 尚未實作。
 
 ## 1. 目標與限制
@@ -632,7 +634,7 @@ Milestone 1 自動測試涵蓋：
 - Copy Diagnostics allowlist 與刻意含 credential／prompt／session／email／private path／raw JSON 的 privacy regression fixtures
 - status item 新安裝預設、requested-state persistence、KVO callback 不覆寫 intent、create-once／100 次 hide-show／teardown、XCTest no-create boundary，以及 explicit／reopen／login-item recovery policy
 
-後續 provider 工作還需要測試 app-server request/response correlation、正式 Claude status-line fixtures、bridge atomic write 與 permissions、existing-command composition、settings migration，以及各支援版本與 authentication modes 的 live behavior。
+目前已用合成測試涵蓋 app-server 回應關聯、bridge 原子寫入與權限、既有命令組合和設定遷移。仍需獨立驗證 Claude 訂閱環境與其他 Codex 版本、登入模式。
 
 公開 v0.1 的剩餘人工檢查以 `docs/RELEASE_CHECKLIST.md` 為準。Production App Icon 已完成資產整合與建置驗證；Developer ID、Hardened Runtime 與 notarization 仍明確延後。未來聲稱完成正式散布前，仍須在最終 artifact 驗證簽章、Gatekeeper、通知、Launch at Login、child process 與長時間 runtime 行為。
 
@@ -662,3 +664,9 @@ Milestone 1 自動測試涵蓋：
 - **[Claude 事件](https://code.claude.com/docs/en/statusline)**　被動 helper 無安裝程序。只在明確呼叫時運作。命令檔與寫入目錄由目前使用者擁有，目錄 0700、檔案 0600，限制單一硬連結。命令資料不經 argv，既有 renderer 仍能讀取完整原始 stdin，因此保有原有的信任邊界。預覽與復原只操作呼叫端傳入的內容。手動指定的快照僅允許 usage-v1.json，讀取命令後比對裝置和 inode，替換前再次檢查。沒有新增帳號、工作區或逐筆事件紀錄。
 - **資料分析**　[來源契約與模擬](docs/providers/2026-12-revalidation.md)記錄可驗證週期的純函式與拒絕條件。App 不收集帳號識別，不建立額度歷史或預測；OpenCode 探針只編入測試。Activity 限目前快照，依來源曆日計算並標示缺口。不可僅靠 transport generation 識別帳號。
 - **散布**　Debug 與 Release 仍分開，macOS 14 起，Release 主程式與獨立 helper 設定 hardened runtime。無人值守更新與背景查詢均未加入。離線升級檢查、簽章限制、發行編號和復原見[散布程序](docs/RELEASE_MANIFEST.md)。測試身分與 ad hoc 簽章不能授權散布。
+
+## 17. beta.2 本機整合
+
+- **Codex**　依[官方契約](https://learn.chatgpt.com/docs/app-server)先驗證關聯的初始化回應，再傳送確認及額度查詢。共用單次額度 RPC 的期限。App 不保存 userAgent，Debug 僅供測試讀取經限制的數字版號。輸入管線個別設定 `F_SETNOSIGPIPE`。先要求結束，約 0.5 秒後對仍在的子程序強制終止，另以最多 200 次 10 ms 等待檢查回收狀態。排程延遲、讀取工作結束和失效回呼另計。仍未完成時保留 retiring，阻止另一個子程序重疊。關閉活動視窗保留當次記憶體投影，停用活動或連線中斷才使它失效。
+- **刷新與提醒**　喚醒、改時與通知等待結束都用目前的一般或重試間隔限制剩餘等待，保留更短的期限。偵測重設的基準在清理待送通知前先更新，停用提供者會清除其基準。每次排程前後都檢查樣本、重設期限及提醒門檻，避免倒退時過早送出。Claude 無通知資格。
+- **驗證**　公開 CI 設定只跑本機可重現的 ad hoc 建置與離線檢查。封裝時獨立保存 build 紀錄，每種架構均須通過簽章證據檢查。正式簽署、公證、更新及發行皆不由此工作流程執行。

@@ -8,8 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-- Add coverage-aware Codex Activity Insights on the development branch.
-- Harden provider shutdown, notification delivery and release verification.
+- Add coverage-aware Codex Activity Insights on main, beyond the published beta.1.
+- Require a successful Codex initialization before quota reads and handle broken input pipes and stalled shutdown.
+- Bound refresh delays after clock rollback and keep reset reminders current across preference changes.
+- Check local build reservations, signing evidence on each architecture and the full deterministic test inventory.
 - Keep Claude Code experimental with a passive helper and no automatic installation or reset notifications.
 
 ## [0.3.0-beta.1] - 2026-10-04
