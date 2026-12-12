@@ -571,7 +571,7 @@ Synthetic tests 覆蓋 pinned old inode/new inode、temp cleanup/no-partial-fina
 
 **不執行、不讀取、不記錄使用者真實 renderer command。** 本輪只用 caller-provided synthetic `/bin/cat`、printf／exit／sleep 等測試。
 
-Future preview 應保存既有 renderer 為 opaque local command reference，helper 先 read stdin 一次／capture，再用 posix_spawn fixed executable／argv 把同一原始 Data pump 至 renderer stdin；不 reserialize JSON。Structured executable + argv 可直接使用；對 Claude 本來就是 shell-string 的 `statusLine.command`，採固定 `/bin/sh -c <original user-authored string>`，reference 可含使用者自己原有 shell syntax。Provider-controlled data 永遠不進 argv／shell source。Reference 必須 setup-owner 提供、regular／same UID／0600、有界 8 KiB、no-follow open，invalid reference 不啟動任意 fallback command。
+2026-12 更新。既有 renderer 命令為使用者信任的 opaque reference。helper 完整驗證 0700 私有目錄內的 0600 單一連結命令檔，配合 posix_spawn 以匿名 pipe 把命令送往固定 `/bin/sh /dev/fd/3`。原始事件走獨立 stdin，不放入 shell syntax 或 argv。舊版 `sh -c` 的 `$0` 和描述符環境可能不同，M2B 須另驗證。
 
 stdout pump 逐 chunk 原樣送出；不加 debug text，capture silent。stderr 丟到 `/dev/null`，不回傳 renderer/private error body。Invocation resource bound 為 renderer 2 秒／stdout 64 KiB；timeout／oversize 可已有 partial renderer output，但分類與退出碼固定。M2B 必須驗證現有 renderer 在 bounds 內；不宣稱任何任意 command 都相容。超過 64 KiB stdin 或未在 2 秒內 EOF，無完整 event 可轉送，因此不啟動 renderer；capture 16 KiB overflow 的完整 bounded event則仍可成功 render。
 
@@ -815,3 +815,7 @@ Final gate results 在本節後續驗證表記錄。所有 XCTest 使用 fake／
 | Hygiene | `git diff --check` 通過；來源、測試、String Catalog、本文與 ARCHITECTURE.md 分組 local commits；無 push／rebase／release |
 
 M4 capability UI implementation／deterministic gates 完成。**CLAUDE M4 COMPLETE — MANUAL ACCESSIBILITY ACCEPTANCE REMAINS**。下一步是以這些合成狀態做產品人工驗收，特別是 VoiceOver 導覽及 Settings／onboarding 鍵盤操作。M2B 在正常 eligible session 自然可用、且另有明確授權後才恢復；M5 notifications 仍為獨立 gate，不能從 M4 自動開啟。
+
+## 22. M4 複驗與 M2B 續作（2026-12-13）
+
+僅重設時間與無用量資料各自呈現。系統改時、喚醒、狀態或偏好變動重新核對有效性，設定與初次使用畫面依目前狀態更新診斷。新增 snapshot 與命令同檔、命令過長／讀取不完整、阻塞及斷管測試。新矩陣含 10 個情境、兩個外觀、兩個語系、四種寬度，共 160 個原生元件畫面。舊表格保留當時數字。見[續作清單](PRODUCT_HANDOFF.md)，目前仍為 Experimental / Unverified。

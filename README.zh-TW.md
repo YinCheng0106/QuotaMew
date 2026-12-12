@@ -45,17 +45,17 @@ QuotaMew 可直接在 macOS 選單列顯示 5 小時與每週配額，點開即�
 | Provider | 狀態 | 整合方式 |
 | --- | --- | --- |
 | Codex | **Supported** | 已使用 ChatGPT.app 內附的 Codex runtime 驗證；探索時也保留舊 Codex.app 與相容獨立 CLI 位置作為 fallback。 |
-| Claude Code | **Experimental / Unverified** | 已實作有大小上限的本機 snapshot reader，但 opt-in status-line bridge 與符合資格之真實訂閱帳號驗證尚未完成。 |
+| Claude Code | **Experimental / Unverified** | 開發分支含被動快照讀取與 helper。未自動安裝，符合資格的真實訂閱驗收仍待完成，重設通知停用。 |
 
 ChatGPT.app 支援依賴未文件化的封裝細節：內附 Codex runtime 的路徑不是穩定的公開 contract。因此 ChatGPT 更新後，QuotaMew 可能需要相容性調整。
 
 ## 安裝
 
-### 下載 Release Candidate
+### 下載穩定版
 
-目前公開的 release candidate 為 **QuotaMew v0.2.0 RC.2**。近期 ChatGPT Desktop 更改內附 Codex CLI 的封裝配置後，RC.2 修復 Codex 額度偵測，並保留對先前內附 runtime、支援的舊版 Codex.app 與獨立 CLI 備援路徑的相容性。Beta 1 以先前的 QuotaPulse 名稱發行，其歷史發行紀錄與產物保留原名。
+從 [QuotaMew v0.2.0](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.2.0) 下載 `QuotaMew-v0.2.0.dmg`。穩定版包含新版 ChatGPT Desktop 的 Codex 路徑相容性修正。早期 QuotaPulse 發行檔保留原名。
 
-請從 [QuotaMew v0.2.0-rc.2 Release](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.2.0-rc.2) 下載 `QuotaMew-v0.2.0-rc.2.dmg`。
+[預覽版 v0.3.0-beta.1](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.3.0-beta.1) 另有需主動啟用的 Codex 帳號活動視窗。可用 ⌘R 重新整理，切換帳號後請先重新整理。來源日期的時區與涵蓋範圍未完整定義，Token 用量不能換算帳單。
 
 1. 下載最新的 `.dmg`。
 2. 開啟磁碟映像檔。
@@ -70,7 +70,7 @@ ChatGPT.app 支援依賴未文件化的封裝細節：內附 Codex runtime 的�
   <img src="docs/images/quotamew-onboarding.png" width="440" alt="QuotaMew Onboarding 顯示 Provider 狀態、隱私資訊、顯示偏好與登入時啟動" />
 </p>
 
-> 目前的 RC 使用 Apple Development 簽章，尚未使用 Apple Developer ID 完成簽署與公證；第一次開啟時 macOS 可能需要透過「系統設定 → 隱私權與安全性 → 仍要打開」額外核准。
+> 兩個公開 DMG 均使用 Apple Development 簽章，尚無 Developer ID 與公證。請先核對來源及校驗碼。
 
 ### 從原始碼建置
 
@@ -126,7 +126,7 @@ QuotaMew 在本機處理用量資料，不需要 QuotaMew 帳號、後端、分�
 - 驗證憑證
 - provider session 內容
 
-使用 Codex 時，QuotaMew 只會向本機安裝的 runtime 傳送取得 rate-limit 資料所需的 app-server protocol request；該 runtime 仍依原本設計處理 provider 通訊與驗證。使用 Claude Code 時，目前實作的 reader 只接受小型、有版本的 legacy QuotaPulse 自有 snapshot，不會掃描 transcript、history、credential 或內部 usage cache。
+[Codex app-server](https://learn.chatgpt.com/docs/app-server) 負責登入與供應商通訊。除額度請求外，啟用帳號活動後可透過既有連線呼叫 `account/usage/read`，只在記憶體中保留目前快照。Claude helper 僅在明確設定後處理[狀態列](https://code.claude.com/docs/en/statusline)輸入，既有顯示命令可收到完整輸入。快照只保存額度、必要版本及擷取時間，不掃描對話或認證檔。
 
 以上描述的是 QuotaMew 的實作邊界，不會改變 ChatGPT、Codex、Claude Code、macOS 或 Mac 上其他軟體本身的隱私與網路行為。
 
@@ -148,8 +148,8 @@ QuotaMew 優先採用事件驅動更新、保守的刷新週期、有上限的 p
 - 已在 Apple silicon 驗證；Intel Mac 尚未驗證
 - ChatGPT.app Codex runtime 探索依賴未文件化的 bundle 路徑
 - Claude Code 支援為 Experimental / Unverified
-- 目前 RC DMG 尚無 Developer ID 簽章與 Apple 公證
-- 沒有用量歷史與雲端同步
+- 公開版尚未完成 Developer ID 簽章與公證
+- 不保存帳號活動歷史，也不進行雲端同步
 - 沒有 iPhone App
 - 尚未實作官方外部 Reset Intelligence feed 擷取
 
@@ -165,9 +165,7 @@ Beta 3 依精確的正規化 duration，讓 Dashboard、VoiceOver 與通知共�
 
 左鍵維持切換 Dashboard；右鍵開啟原生選單，提供「**立即重新整理**」、「**設定…**」與「**退出 QuotaMew**」，沿用既有刷新、Settings scene 與正常結束流程。
 
-Milestone A／B、Product Polish 與 **Milestone C — Onboarding** 已完成。RC.2 維持 v0.2.0 凍結的功能範圍，聚焦修復 ChatGPT Desktop Codex runtime 相容性並完成發行驗證。外部 Reset Intelligence feed／network／matching 工作移至 v0.3。詳見 [v0.2 計畫](docs/V0_2_PLAN.md) 與[人工驗收清單](docs/RUNTIME_TESTING.md#v02-product-polish-acceptance)。
-
-QuotaMew 現已包含本機 reset-cycle detection。未來可能進行經審查的 Claude Code opt-in bridge、更廣泛的 provider 與硬體驗證、簽章與 notarization，以及保留來源連結的官方 Reset Intelligence feed 擷取；這些未來項目都不是目前已實作功能。詳情請參閱 [ROADMAP.md](ROADMAP.md)。
+開發分支包含帳號活動洞察、Claude 實驗性基礎與可靠性修正。請見[產品工程紀錄](docs/PRODUCT_COMPLETION_PROGRAM.md)及[路線圖](ROADMAP.md)。尚未提供預測、額度歷史、外部公告或自動更新。
 
 ## 參與貢獻
 

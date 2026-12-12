@@ -29,7 +29,9 @@ final class BrandingRegressionTests: XCTestCase {
             let content = try String(contentsOf: repository.appending(path: path), encoding: .utf8)
             XCTAssertTrue(content.contains("https://github.com/YinCheng0106/QuotaMew/releases"))
             XCTAssertFalse(content.contains("https://github.com/YinCheng0106/QuotaPulse/releases"))
-            XCTAssertTrue(content.contains("v0.2.0 RC.2"))
+            XCTAssertTrue(content.contains("/QuotaMew/releases/tag/v0.2.0)"))
+            XCTAssertTrue(content.contains("/QuotaMew/releases/tag/v0.3.0-beta.1)"))
+            XCTAssertTrue(content.contains("QuotaMew-v0.2.0.dmg"))
         }
         let changelog = try String(contentsOf: repository.appending(path: "CHANGELOG.md"), encoding: .utf8)
         let betaOne = try XCTUnwrap(changelog.components(separatedBy: "## [0.2.0-beta.1]").last)

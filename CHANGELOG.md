@@ -8,7 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-Planned prerelease: **v0.3.0-beta.1**. Candidate validation and publication are pending.
+- Add coverage-aware Codex Activity Insights on the development branch.
+- Harden provider shutdown, notification delivery and release verification.
+- Keep Claude Code experimental with a passive helper and no automatic installation or reset notifications.
+
+## [0.3.0-beta.1] - 2026-10-04
+
+[Preview release](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.3.0-beta.1) · build 6
 
 ### New
 
@@ -32,18 +38,22 @@ Planned prerelease: **v0.3.0-beta.1**. Candidate validation and publication are 
 - The in-memory snapshot is replaced by each fetch; QuotaMew does not build permanent local history.
 - Provider-reported token activity is not billing or cost information and is separate from quota/rate-limit windows.
 - If you change the Codex account while the same healthy app-server connection remains alive, the previous Activity snapshot may temporarily remain visible. **Manually Refresh Account Activity after changing accounts.**
-- The planned beta uses Apple Development signing, with no Developer ID signing, notarization, or stapled ticket. macOS may require **System Settings → Privacy & Security → Open Anyway** on first launch. Requires macOS 14 or later. Claude Code remains **Experimental / Unverified**.
+- The beta uses Apple Development signing, with no Developer ID signing, notarization, or stapled ticket. macOS may require **System Settings → Privacy & Security → Open Anyway** on first launch. Requires macOS 14 or later. Claude Code remains **Experimental / Unverified**.
 
 ### 繁體中文
 
-規劃中的 **v0.3.0-beta.1** 預發行版本，候選驗收與發佈尚未完成。
+**v0.3.0-beta.1** 已於 2026-10-04 發行。
 
 - 新增需自行啟用的 **Codex 帳號活動**獨立視窗，提供 Latest / 7D / 30D 的每日**來源回報 Token 活動**，明確區分已回報、零值、缺少資料並顯示涵蓋情況；支援手動重新整理與 Command-R。
 - 額度與帳號活動共用 Codex app-server 連線，強化帳號活動的連線生命週期與重新連線處理。
 - 活動快照僅存在記憶體，不建立永久本機歷史；此功能只保存同意設定，未新增帳號或電子郵件身分追蹤。
 - 來源日期的時區、完整性與保留期間由來源控制，尚未完整公開；Latest 是最近回報的來源日期，不代表「今天」。Token 活動不是帳單或費用資訊，也不同於額度／速率限制視窗。
 - 同一條健康連線仍存活時切換 Codex 帳號，可能暫時看到先前活動快照；**切換帳號後請手動重新整理帳號活動**。
-- 規劃沿用 Apple Development 簽章，非 Developer ID、未公證且無 stapled ticket；首次啟動可能需透過「**系統設定 → 隱私權與安全性 → 仍要打開**」核准。需 macOS 14 以上；Claude Code 仍為 **Experimental / Unverified**。
+- 此版使用 Apple Development 簽章，非 Developer ID、未公證且無 stapled ticket；首次啟動可能需透過「**系統設定 → 隱私權與安全性 → 仍要打開**」核准。需 macOS 14 以上；Claude Code 仍為 **Experimental / Unverified**。
+
+## [0.2.0] - 2026-10-03
+
+[Stable release](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.2.0) · build 5. The published disk image matches the RC.2 SHA-256 digest and includes its Codex runtime compatibility fix.
 
 ## [0.2.0-rc.2] - 2026-09-28
 

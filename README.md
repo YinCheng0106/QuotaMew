@@ -45,17 +45,17 @@ The General settings screen brings the key presentation choices together: Remain
 | Provider | Status | Integration |
 | --- | --- | --- |
 | Codex | **Supported** | Validated with the Codex runtime bundled in ChatGPT.app. Legacy Codex.app and compatible standalone CLI locations are retained as discovery fallbacks. |
-| Claude Code | **Experimental / Unverified** | The bounded local snapshot reader is implemented, but the opt-in status-line bridge and validation with a real eligible subscribed account are not complete. |
+| Claude Code | **Experimental / Unverified** | The development branch includes a passive snapshot reader and helper. Setup is manual, eligible subscription validation remains open and reset notifications are disabled. |
 
 ChatGPT.app support relies on an undocumented packaging detail: the bundled Codex runtime path is not a stable public contract. ChatGPT updates may therefore require QuotaMew compatibility updates.
 
 ## Installation
 
-### Download the release candidate
+### Download the stable release
 
-The current public release candidate is **QuotaMew v0.2.0 RC.2**. It restores Codex quota detection on recent ChatGPT Desktop releases after a change to the bundled Codex CLI layout, while retaining support for the previous bundled runtime and supported legacy/standalone CLI fallbacks. Beta 1 was released under the previous QuotaPulse name; its historical release records and artifacts retain that name.
+Download `QuotaMew-v0.2.0.dmg` from [QuotaMew v0.2.0](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.2.0). This release supports the updated ChatGPT Desktop Codex runtime layout. Earlier QuotaPulse artifacts retain their original names.
 
-Download the [QuotaMew v0.2.0-rc.2 release](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.2.0-rc.2), then choose `QuotaMew-v0.2.0-rc.2.dmg`.
+[Preview v0.3.0-beta.1](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.3.0-beta.1) also offers an opt-in Codex Account Activity window. Press ⌘R to refresh after switching accounts. The source controls date boundaries and coverage. Token activity does not establish billing.
 
 1. Download the latest `.dmg`.
 2. Open the disk image.
@@ -70,7 +70,7 @@ On first launch, QuotaMew explains provider status, local privacy, display prefe
   <img src="docs/images/quotamew-onboarding.png" width="440" alt="QuotaMew onboarding showing provider status, privacy information, display preferences, and Launch at Login" />
 </p>
 
-> The current RC is Apple Development signed, not signed or notarized with an Apple Developer ID. macOS may require additional approval on first launch through **System Settings → Privacy & Security → Open Anyway**.
+> Both public DMGs use Apple Development signing and lack Developer ID signing and notarization. Verify the source and checksum before installing.
 
 ### Build from source
 
@@ -126,7 +126,7 @@ QuotaMew processes usage data locally and does not require a QuotaMew account, b
 - authentication credentials
 - provider session contents
 
-For Codex, QuotaMew sends only the app-server protocol requests needed to obtain rate-limit data to the locally installed runtime; that runtime performs its normal provider communication and authentication. For Claude Code, the implemented reader accepts only a small, versioned legacy QuotaPulse-owned snapshot and does not scan transcripts, history, credentials, or internal usage caches.
+The local [Codex app-server](https://learn.chatgpt.com/docs/app-server) handles authentication and provider communication. Enabling Account Activity allows `account/usage/read` over an existing connection. Only the current snapshot is kept in memory. When explicitly configured, the Claude helper processes [status-line input](https://code.claude.com/docs/en/statusline) and can forward the full input to the existing renderer. The snapshot stores only quota windows, required version metadata and capture time. QuotaMew does not scan transcripts or credentials.
 
 These statements describe QuotaMew's implementation boundary. They do not override the privacy or network behavior of ChatGPT, Codex, Claude Code, macOS, or other software running on the Mac.
 
@@ -148,8 +148,8 @@ Do not attach raw app-server output, Codex session files, authentication files, 
 - Validated on Apple silicon; Intel Macs are not yet validated
 - ChatGPT.app Codex runtime discovery depends on an undocumented bundle path
 - Claude Code support is Experimental / Unverified
-- The current RC DMG has no Developer ID signing or Apple notarization
-- No usage history or cloud sync
+- Public artifacts lack Developer ID signing and notarization
+- No persistent activity history or cloud sync
 - No iPhone app
 - Official external Reset Intelligence feed ingestion is not implemented
 
@@ -165,9 +165,7 @@ The Beta 3 release uses shared **5-hour / Weekly** window names in Dashboard, Vo
 
 Left-click toggles Dashboard. Right-click opens a native menu with **Refresh Now**, **Settings…**, and **Quit QuotaMew**, using the existing refresh, Settings scene, and normal termination paths.
 
-Milestones A and B, Product Polish, and **Milestone C — Onboarding** are complete. RC.2 keeps the v0.2.0 feature scope frozen and focuses on the ChatGPT Desktop Codex runtime compatibility repair plus release validation. External Reset Intelligence feed/network/matching work is planned for v0.3. See [the v0.2 plan](docs/V0_2_PLAN.md) and [manual acceptance checklist](docs/RUNTIME_TESTING.md#v02-product-polish-acceptance).
-
-QuotaMew now includes local reset-cycle detection. Future work may include a reviewed Claude Code opt-in bridge, broader provider and hardware validation, signed/notarized distribution, and source-linked official Reset Intelligence feed ingestion. These future items are not implemented claims. See [ROADMAP.md](ROADMAP.md).
+The development branch includes Activity Insights, the experimental Claude foundation and reliability fixes. See the [engineering report](docs/PRODUCT_COMPLETION_PROGRAM.md) and [roadmap](ROADMAP.md). Forecasts, quota history, external announcements and automatic updates remain outside the release.
 
 ## Contributing
 

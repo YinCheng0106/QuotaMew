@@ -259,7 +259,7 @@ Claude source 失效／invalid snapshot／停用會清除 AppModel cached sample
 
 Atomic replacement 的 device／inode／ctime 為 ephemeral source generation；reader `readObservation()` 從同一 pinned descriptor 回傳 generation 與 v1 document。重讀相同 inode 不產生新 delivery；新 bridge replacement 產生新 generation，即使 quota 相同。標記不序列化、不跨 source lifecycle 持久化、不當 account/reset-cycle identity；M3 在發布前比對 current path generation。
 
-`ClaudeBridgeComposition` 以 posix_spawn 建立獨立 downstream process group，並行 pump 原始 stdin 與 stdout，避免 pipe deadlock。Structured executable／argv 用於測試；future 原 renderer command 保留為 opaque local owner-only reference，由固定 `/bin/sh -c` 解譯，不將 provider bytes 插入 shell syntax。Downstream stdout 在 64 KiB／2 秒內原樣轉送，stderr 丟棄，bridge 不加 stdout／raw diagnostics。Capture/write failure + renderer success 回 exit 0；capture success + renderer failure 保留 snapshot 與已輸出內容、回 renderer exit；launch／timeout／output-bound failure 為 127／124／125。Owned pipes 在所有 paths 關閉；timeout／cancel 清專屬 process group 並 reap direct child。這是 invocation 內事件式 I/O wait，沒有 background timer、network、provider process、polling schedule 或 history。
+`ClaudeBridgeComposition` 以 posix_spawn 建立獨立 downstream process group，並行 pump 原始 stdin 與 stdout，避免 pipe deadlock。Structured executable／argv 用於測試；既有 renderer command 由 owner-only 檔案讀取，透過獨立匿名 pipe 交給固定 `/bin/sh /dev/fd/3` 解譯，不將 provider bytes 插入 shell syntax。Downstream stdout 在 64 KiB／2 秒內原樣轉送，stderr 丟棄，bridge 不加 stdout／raw diagnostics。Capture/write failure + renderer success 回 exit 0；capture success + renderer failure 保留 snapshot 與已輸出內容、回 renderer exit；launch／timeout／output-bound failure 為 127／124／125。Owned pipes 在所有 paths 關閉；timeout／cancel 清專屬 process group 並 reap direct child。這是 invocation 內事件式 I/O wait，沒有 background timer、network、provider process、polling schedule 或 history。
 
 `ClaudeBridgeSetupPreview` 僅處理 caller-supplied synthetic settings，顯示 existing／absent、changed keys、helper／reference paths、editable／shadowed／managed／unknown。保留既有 renderer command／statusLine 額外 keys，不執行 real command、不持久化 preview。Synthetic rollback 返回逐 byte 相同的原設定；current settings 與 installed proposal 不同時拒絕盲目 rollback。Future M2B 最小 durable backup 為原 statusLine 的 exact value／absent marker、opaque command reference 與 installed-value reference，均需 owner-only、不可 log/export；不備份 credentials 或整份 Claude 設定。Managed precedence 與 `allowManagedHooksOnly`／outside-managed `disableAllHooks` 可以阻止 user integration；higher-priority source 為 shadowed，sources/trust/policy 證據不足為 unknown。沒有 real settings scanner 或 mutation API。
 
@@ -652,3 +652,13 @@ Milestone 1 自動測試涵蓋：
 10. macOS 26 Control Center 的 system-managed menu bar allowance 沒有公開查詢 API；正式散布 artifact 仍需以獨立 bundle identifier 驗證正常顯示、移除、明確重啟復原與 login-item quiet exit。
 
 這些都是明確的後續里程碑，不得藏在 provider implementation 裡當成已成立的假設。
+
+## 16. 2026-12-13 開發分支決策
+
+以下補充前述歷史里程碑。公開穩定版、預覽版及開發分支的範圍見[工程紀錄](docs/PRODUCT_COMPLETION_PROGRAM.md)。
+
+- **程序與活動**　Codex 依[官方 stdio 介面](https://learn.chatgpt.com/docs/app-server)運作。保留單一健康連線供已啟用的 Activity 共用，避免為每個查詢重新初始化。使用者關閉 Activity、來源失效或連線失效時清除記憶體投影。啟動和註冊共用鎖，關閉期間仍保留待回收程序。一般取消與逾時交由獨立序列佇列執行並以 continuation 等待；應用程式終止通知同步等候同一個回收程序，代價是結束時可能等待 TERM 寬限及 OS 回收。重連必須等來源失效通知及回收都完成。
+- **發布與提醒**　啟用世代在首個暫停點前擷取，過期結果不回填。睡眠期間保留待處理的更新需求。時鐘變動時重算被動資料有效期，重新安排唯一的 refresh 工作。偏好變動、啟動清理與通知逐筆加入前後都查核適用條件。為了至多一次，排程前先記錄，系統加入失敗可能略過該次提醒。已送達的通知無法撤回。Claude 重設通知持續封鎖。
+- **[Claude 事件](https://code.claude.com/docs/en/statusline)**　被動 helper 無安裝程序。只在明確呼叫時運作。命令檔與寫入目錄由目前使用者擁有，目錄 0700、檔案 0600，限制單一硬連結。命令資料不經 argv，既有 renderer 仍能讀取完整原始 stdin，因此保有原有的信任邊界。預覽與復原只操作呼叫端傳入的內容。手動指定的快照僅允許 usage-v1.json，讀取命令後比對裝置和 inode，替換前再次檢查。沒有新增帳號、工作區或逐筆事件紀錄。
+- **資料分析**　[來源契約與模擬](docs/providers/2026-12-revalidation.md)記錄可驗證週期的純函式與拒絕條件。App 不收集帳號識別，不建立額度歷史或預測；OpenCode 探針只編入測試。Activity 限目前快照，依來源曆日計算並標示缺口。不可僅靠 transport generation 識別帳號。
+- **散布**　Debug 與 Release 仍分開，macOS 14 起，Release 主程式與獨立 helper 設定 hardened runtime。無人值守更新與背景查詢均未加入。離線升級檢查、簽章限制、發行編號和復原見[散布程序](docs/RELEASE_MANIFEST.md)。測試身分與 ad hoc 簽章不能授權散布。

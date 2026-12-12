@@ -2,7 +2,7 @@
 
 本路線圖以成果為導向。在平臺基準與即時 provider 整合驗證完成前，刻意不承諾日期。
 
-目前公開版為 **QuotaMew v0.2.0-rc.1**。以下歷史 milestone／strategy records 保留原決策；目前 scope 以本文最後的 **2026-09-07 v0.2 規劃決策**及 [V0_2_PLAN.md](docs/V0_2_PLAN.md) 為準。
+公開穩定版為 **v0.2.0**，預覽版 **v0.3.0-beta.1** 提供需主動啟用的 Codex 帳號活動。開發分支已實作 Activity Insights 及 Claude M4，真實訂閱驗收、輔助使用人工驗收及 Developer ID 散布仍待完成。以[產品工程紀錄](docs/PRODUCT_COMPLETION_PROGRAM.md)為目前依據，下列各里程碑保留原始決策。
 
 ## Milestone 0 — 規劃基準
 
