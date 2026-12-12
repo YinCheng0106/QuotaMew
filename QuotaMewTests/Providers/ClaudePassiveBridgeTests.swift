@@ -573,6 +573,34 @@ final class ClaudePassiveBridgeTests: XCTestCase {
         }
     }
 
+    func testTerminatingBundledHelperReapsItsRenderer() throws {
+        let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/ClaudeQuotaBridge")
+        let snapshot = try location()
+        let directory = snapshot.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        let command = directory.appendingPathComponent("synthetic-command")
+        try Data("echo $$; exec /bin/sleep 3".utf8).write(to: command)
+        XCTAssertEqual(chmod(command.path, 0o600), 0)
+        let arguments = ["--snapshot-file", snapshot.path, "--downstream-file", command.path]
+        for signal in [SIGTERM, SIGINT] {
+            var helperPID: pid_t = 0
+            var output = Data()
+            let result = ClaudeBridgeComposition.render(Data("{}".utf8),
+                command: .init(executable: helper, arguments: arguments),
+                spawned: { helperPID = $0 }) { chunk in
+                output.append(chunk)
+                if output.last == 10, helperPID > 0 {
+                    XCTAssertEqual(kill(helperPID, signal), 0)
+                }
+            }
+            let renderer = try XCTUnwrap(pid_t(String(decoding: output.dropLast(), as: UTF8.self)))
+            XCTAssertGreaterThan(renderer, 0)
+            XCTAssertEqual(result, .exited(130))
+            XCTAssertTrue(kill(renderer, 0) == -1 && errno == ESRCH)
+        }
+    }
+
     func testBundledHelperSyntheticNoDownstreamAndComposition() async throws {
         let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/ClaudeQuotaBridge")
         XCTAssertTrue(FileManager.default.isExecutableFile(atPath: helper.path))

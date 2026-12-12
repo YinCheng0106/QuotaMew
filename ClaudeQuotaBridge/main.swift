@@ -51,4 +51,16 @@ func runBridge() -> Int32 {
     return result.exitCode
 }
 
-exit(runBridge())
+// Keep cancellation cooperative so the renderer's separate process group is
+// cleaned up before exit. A caught signal returns to its default on exec.
+let bridge = Task { @MainActor in runBridge() }
+let cancellationSources = [SIGTERM, SIGINT].map { number in
+    signal(number, { _ in })
+    let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+    source.setEventHandler { @Sendable [bridge] in bridge.cancel() }
+    source.resume()
+    return source
+}
+let result = await bridge.value
+cancellationSources.forEach { $0.cancel() }
+exit(result)
