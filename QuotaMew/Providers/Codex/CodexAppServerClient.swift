@@ -619,10 +619,10 @@ private final class CodexConnectionLifecycle: @unchecked Sendable {
     func launch(_ create: () throws -> ManagedCodexConnection) throws -> ManagedCodexConnection {
         try lock.withLock {
             // A delayed OS reap must not allow two children to overlap.
-            if let retiring, retiring.finishedAwaitingReap, !retiring.childStillExists {
-                self.retiring = nil
-            }
-            guard !isShutdown, currentConnection == nil, retiring == nil else { throw CancellationError() }
+            guard !isShutdown else { throw CancellationError() }
+            if let retiring, retiring.finishedAwaitingReap { clearIfReaped(retiring) }
+            // A blocked replacement is a provider failure, not cancellation of all providers.
+            guard currentConnection == nil, retiring == nil else { throw CodexAppServerError.noResponse }
             let connection = try create()
             currentConnection = connection
             return connection
@@ -650,9 +650,15 @@ private final class CodexConnectionLifecycle: @unchecked Sendable {
     }
 
     func didStop(_ connection: ManagedCodexConnection) {
-        lock.withLock {
-            if retiring === connection, !connection.childStillExists { retiring = nil }
-        }
+        lock.withLock { clearIfReaped(connection) }
+    }
+
+    private func clearIfReaped(_ connection: ManagedCodexConnection) {
+        guard retiring === connection, !connection.childStillExists else { return }
+        #if DEBUG
+        RuntimeDiagnostics.shared.codexProcessStopped(connection.processIdentifier)
+        #endif
+        retiring = nil
     }
 
     func beginShutdown() -> ManagedCodexConnection? {
@@ -668,6 +674,7 @@ private final class CodexConnectionLifecycle: @unchecked Sendable {
             return retireCurrent() ?? retiring
         }
         connection?.stopForApplicationTermination()
+        if let connection { didStop(connection) }
     }
 }
 
@@ -882,9 +889,6 @@ private final class ManagedCodexConnection: @unchecked Sendable {
             usleep(10_000)
         }
 
-        #if DEBUG
-        RuntimeDiagnostics.shared.codexProcessStopped(process.processIdentifier)
-        #endif
         condition.lock()
         didFinishStop = true
         let waiters = stopWaiters
