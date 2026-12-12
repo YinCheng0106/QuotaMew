@@ -21,14 +21,11 @@ func runBridge() -> Int32 {
         // The file is setup-owned opaque command configuration, not provider data.
         do {
             guard arguments[offset + 1].hasPrefix("/") else { return 64 }
-            let handle = try ClaudeSnapshotFileOpener().openSnapshot(at: URL(fileURLWithPath: arguments[offset + 1]))
+            let handle = try ClaudeSnapshotFileOpener().open(
+                at: URL(fileURLWithPath: arguments[offset + 1]), privateDirectory: true)
             defer { try? handle.close() }
-            var metadata = stat()
-            guard fstat(handle.fileDescriptor, &metadata) == 0,
-                  ClaudeSnapshotFileOpener.hasSafeMetadata(metadata, effectiveUID: geteuid()),
-                  metadata.st_mode & 0o777 == 0o600, metadata.st_size <= 8_192 else { return 64 }
-            let data = try handle.read(upToCount: 8_193) ?? Data()
-            guard data.count <= 8_192, let command = String(data: data, encoding: .utf8),
+            let (data, _) = try ClaudeSnapshotFileOpener.readStable(handle, limit: 8_192, command: true)
+            guard let command = String(data: data, encoding: .utf8),
                   !command.isEmpty, !command.utf8.contains(0) else { return 64 }
             downstream = .userAuthoredShell(command)
         } catch { return 64 }
@@ -38,8 +35,9 @@ func runBridge() -> Int32 {
     catch is CancellationError { return 130 }
     catch { return 3 }
     let result = ClaudeBridgeComposition.execute(
-        originalBytes: bytes, bridge: .init(writer: .init(fileURL: snapshotURL)), downstream: downstream
-    ) { try FileHandle.standardOutput.write(contentsOf: $0) }
+        originalBytes: bytes, bridge: .init(writer: .init(fileURL: snapshotURL)), downstream: downstream,
+        outputDescriptor: STDOUT_FILENO
+    )
     return result.exitCode
 }
 

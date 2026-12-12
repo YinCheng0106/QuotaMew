@@ -41,14 +41,18 @@ struct ClaudeBridgeSetupPreview: Sendable {
         originalSettings: Data, helperPath: String, downstreamReference: String,
         editability: ClaudeSettingsEditability
     ) throws -> Self {
-        guard originalSettings.count <= 65_536,
+        guard [helperPath, downstreamReference].allSatisfy({
+            $0.hasPrefix("/") && $0.utf8.count <= 4096 && $0.rangeOfCharacter(from: .controlCharacters) == nil
+                && !$0.split(separator: "/").contains("..")
+        }), originalSettings.count <= 65_536,
               var settings = try JSONSerialization.jsonObject(with: originalSettings) as? [String: Any] else {
             throw ClaudeContractError.invalidInput
         }
         var statusLine: [String: Any]
         if let existing = settings["statusLine"] {
             guard let object = existing as? [String: Any], object["type"] as? String == "command",
-                  let command = object["command"] as? String, !command.isEmpty else {
+                  let command = object["command"] as? String, !command.isEmpty,
+                  command.utf8.count <= 8_192, !command.utf8.contains(0) else {
                 throw ClaudeContractError.invalidInput
             }
             statusLine = object
@@ -59,8 +63,9 @@ struct ClaudeBridgeSetupPreview: Sendable {
         let command = quote(helperPath) + (existing ? " --downstream-file " + quote(downstreamReference) : "")
         statusLine["command"] = command
         settings["statusLine"] = statusLine
-        return .init(editability: editability, originalSettings: originalSettings,
-                     proposedSettings: try JSONSerialization.data(withJSONObject: settings, options: [.sortedKeys]),
+        let proposed = try JSONSerialization.data(withJSONObject: settings, options: [.sortedKeys])
+        guard proposed.count <= 65_536 else { throw ClaudeContractError.invalidInput }
+        return .init(editability: editability, originalSettings: originalSettings, proposedSettings: proposed,
                      hasExistingRenderer: existing)
     }
 

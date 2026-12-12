@@ -88,9 +88,12 @@ enum ClaudeBridgeInput {
 struct ClaudeBridgeDownstreamCommand: Sendable {
     let executable: URL
     let arguments: [String]
+    var script: Data?
 
     static func userAuthoredShell(_ opaqueCommand: String) -> Self {
-        .init(executable: URL(fileURLWithPath: "/bin/sh"), arguments: ["-c", opaqueCommand])
+        // The script is a separate, bounded descriptor, never provider stdin or argv.
+        .init(executable: URL(fileURLWithPath: "/bin/sh"), arguments: ["/dev/fd/3"],
+              script: Data(opaqueCommand.utf8))
     }
 }
 

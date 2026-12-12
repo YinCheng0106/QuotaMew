@@ -55,6 +55,10 @@ protocol ClaudeSnapshotOpening: Sendable {
 
 struct ClaudeSnapshotFileOpener: ClaudeSnapshotOpening {
     func openSnapshot(at url: URL) throws -> FileHandle {
+        try open(at: url, privateDirectory: false)
+    }
+
+    func open(at url: URL, privateDirectory: Bool) throws -> FileHandle {
         guard url.isFileURL, url.path.utf8.count <= 4_096 else {
             throw ClaudeSnapshotReaderError.snapshotUnreadable
         }
@@ -64,15 +68,24 @@ struct ClaudeSnapshotFileOpener: ClaudeSnapshotOpening {
         guard !components.isEmpty, !components.contains("..") else {
             throw ClaudeSnapshotReaderError.snapshotUnreadable
         }
-        var directory = open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        var directory = Darwin.open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard directory >= 0 else { throw Self.error(for: errno) }
         defer { Darwin.close(directory) }
-        for component in components.dropLast() {
+        for (offset, component) in components.dropLast().enumerated() {
             let next = openat(directory, component, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
             guard next >= 0 else { throw Self.error(for: errno) }
             Darwin.close(directory)
             directory = next
+            if privateDirectory {
+                var metadata = stat()
+                guard components.count >= 2, fstat(directory, &metadata) == 0,
+                      ClaudeSnapshotWriter.safeDirectory(metadata, final: offset == components.count - 2,
+                                                         uid: geteuid()) else {
+                    throw ClaudeSnapshotReaderError.permissionDenied
+                }
+            }
         }
+        guard !privateDirectory || components.count >= 2 else { throw ClaudeSnapshotReaderError.permissionDenied }
         let descriptor = openat(directory, components.last!, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
         guard descriptor >= 0 else { throw Self.error(for: errno) }
         return FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
@@ -89,7 +102,41 @@ struct ClaudeSnapshotFileOpener: ClaudeSnapshotOpening {
     static func hasSafeMetadata(_ metadata: stat, effectiveUID: uid_t) -> Bool {
         metadata.st_mode & S_IFMT == S_IFREG
             && metadata.st_uid == effectiveUID
+            && metadata.st_nlink <= 1 // An atomically replaced pinned snapshot may already be unlinked.
             && metadata.st_mode & (S_IWGRP | S_IWOTH) == 0
+    }
+
+    static func readStable(_ handle: FileHandle, limit: Int, command: Bool = false) throws
+        -> (Data, ClaudeSnapshotGeneration) {
+        func metadata() throws -> stat {
+            var value = stat()
+            guard fstat(handle.fileDescriptor, &value) == 0, hasSafeMetadata(value, effectiveUID: geteuid()),
+                  !command || (value.st_mode & 0o777 == 0o600 && value.st_nlink == 1) else {
+                throw ClaudeSnapshotReaderError.snapshotUnreadable
+            }
+            return value
+        }
+        let before = try metadata()
+        guard before.st_size >= 0, before.st_size <= limit else { throw ClaudeSnapshotReaderError.snapshotTooLarge }
+        var bytes = Data()
+        repeat {
+            try Task.checkCancellation()
+            let chunk: Data
+            do { chunk = try handle.read(upToCount: limit + 1 - bytes.count) ?? Data() }
+            catch { throw ClaudeSnapshotReaderError.snapshotUnreadable }
+            if chunk.isEmpty { break }
+            bytes.append(chunk)
+            guard bytes.count <= limit else { throw ClaudeSnapshotReaderError.snapshotTooLarge }
+        } while true
+        try Task.checkCancellation()
+        let after = try metadata()
+        guard bytes.count == before.st_size, before.st_size == after.st_size,
+              ClaudeSnapshotGeneration(before) == ClaudeSnapshotGeneration(after),
+              before.st_mtimespec.tv_sec == after.st_mtimespec.tv_sec,
+              before.st_mtimespec.tv_nsec == after.st_mtimespec.tv_nsec else {
+            throw ClaudeSnapshotReaderError.invalidSnapshot
+        }
+        return (bytes, .init(after))
     }
 }
 
@@ -153,35 +200,7 @@ struct ClaudeSnapshotReader: ClaudeUsageSnapshotReading, Sendable {
         }
         defer { try? handle.close() }
 
-        var before = stat()
-        guard fstat(handle.fileDescriptor, &before) == 0,
-              ClaudeSnapshotFileOpener.hasSafeMetadata(before, effectiveUID: geteuid()) else {
-            throw ClaudeSnapshotReaderError.snapshotUnreadable
-        }
-        guard before.st_size <= maximumBytes else { throw ClaudeSnapshotReaderError.snapshotTooLarge }
-
-        let data: Data
-        do {
-            data = try handle.read(upToCount: maximumBytes + 1) ?? Data()
-        } catch {
-            throw ClaudeSnapshotReaderError.snapshotUnreadable
-        }
-
-        try Task.checkCancellation()
-
-        guard data.count <= maximumBytes else {
-            throw ClaudeSnapshotReaderError.snapshotTooLarge
-        }
-        var after = stat()
-        guard fstat(handle.fileDescriptor, &after) == 0,
-              before.st_size == after.st_size,
-              before.st_ctimespec.tv_sec == after.st_ctimespec.tv_sec,
-              before.st_ctimespec.tv_nsec == after.st_ctimespec.tv_nsec,
-              before.st_mtimespec.tv_sec == after.st_mtimespec.tv_sec,
-              before.st_mtimespec.tv_nsec == after.st_mtimespec.tv_nsec,
-              ClaudeSnapshotFileOpener.hasSafeMetadata(after, effectiveUID: geteuid()) else {
-            throw ClaudeSnapshotReaderError.invalidSnapshot
-        }
+        let (data, generation) = try ClaudeSnapshotFileOpener.readStable(handle, limit: maximumBytes)
 
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -211,7 +230,7 @@ struct ClaudeSnapshotReader: ClaudeUsageSnapshotReading, Sendable {
                 observedAt: document.capturedAt, version: document.claudeCodeVersion,
                 now: document.capturedAt
             ).snapshotDocument()
-            return .init(document: document, generation: .init(after))
+            return .init(document: document, generation: generation)
         } catch let error as ClaudeContractError {
             throw error
         } catch {

@@ -396,6 +396,51 @@ final class ClaudePassiveBridgeTests: XCTestCase {
         XCTAssertEqual(result.exitCode, 0)
     }
 
+    func testBlockedOrClosedOutputCannotStrandRendererOrChangeDescriptorFlags() throws {
+        for broken in [false, true] {
+            let sink = Pipe()
+            let fd = sink.fileHandleForWriting.fileDescriptor
+            let original = fcntl(fd, F_GETFL)
+            defer { try? sink.fileHandleForWriting.close(); try? sink.fileHandleForReading.close() }
+            if broken { try sink.fileHandleForReading.close() }
+            else {
+                XCTAssertEqual(fcntl(fd, F_SETFL, original | O_NONBLOCK), 0)
+                let buffer = Data(repeating: 0, count: 4096)
+                while buffer.withUnsafeBytes({ Darwin.write(fd, $0.baseAddress!, $0.count) }) > 0 {}
+                XCTAssertEqual(fcntl(fd, F_SETFL, original), 0)
+            }
+            let beforeWrite = fcntl(fd, F_GETFL)
+            let noSignal = fcntl(fd, F_GETNOSIGPIPE)
+            var child: pid_t = 0
+            let command = ClaudeBridgeDownstreamCommand.userAuthoredShell("printf FAKE_PRIVATE; /bin/sleep 4")
+            XCTAssertFalse(command.arguments.joined().contains("FAKE_PRIVATE"))
+            let result = ClaudeBridgeComposition.render(Data(), command: command, duration: 0.3,
+                spawned: { child = $0 }, outputDescriptor: fd) { _ in XCTFail("Unexpected output") }
+            XCTAssertEqual(result, broken ? .ioFailed : .timedOut)
+            XCTAssertEqual(fcntl(fd, F_GETFL), beforeWrite)
+            XCTAssertEqual(fcntl(fd, F_GETNOSIGPIPE), noSignal)
+            XCTAssertGreaterThan(child, 0)
+            if child > 0 { XCTAssertEqual(kill(child, 0), -1); XCTAssertEqual(errno, ESRCH) }
+        }
+    }
+
+    func testCommandMustBeCompletePrivateAndSingleLinked() throws {
+        let url = try location().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("script")
+        try Data("printf synthetic".utf8).write(to: url)
+        XCTAssertEqual(chmod(url.path, 0o600), 0)
+        let opener = ClaudeSnapshotFileOpener()
+        let handle = try opener.open(at: url, privateDirectory: true)
+        defer { try? handle.close() }
+        try handle.seek(toOffset: 2)
+        XCTAssertThrowsError(try ClaudeSnapshotFileOpener.readStable(handle, limit: 8192, command: true))
+        try handle.seek(toOffset: 0)
+        try FileManager.default.linkItem(at: url, to: url.appendingPathExtension("link"))
+        XCTAssertThrowsError(try ClaudeSnapshotFileOpener.readStable(handle, limit: 8192, command: true))
+        XCTAssertThrowsError(try ClaudeSnapshotFileOpener.readStable(handle, limit: 16384))
+        XCTAssertEqual(chmod(url.deletingLastPathComponent().path, 0o755), 0)
+        XCTAssertThrowsError(try opener.open(at: url, privateDirectory: true))
+    }
+
     func testRendererTimeoutLaunchFailureAndOutputBoundHaveSafeCategories() {
         XCTAssertEqual(ClaudeBridgeComposition.render(valid, command: .userAuthoredShell("/bin/sleep 3"), duration: 0.03) { _ in }, .timedOut)
         XCTAssertEqual(ClaudeBridgeComposition.render(valid,
@@ -460,6 +505,17 @@ final class ClaudePassiveBridgeTests: XCTestCase {
         XCTAssertEqual(status["padding"] as? Int, 2)
         XCTAssertEqual(object["other"] as? Bool, true)
         XCTAssertFalse((status["command"] as? String ?? "").contains("SYNTHETIC"))
+    }
+
+    func testPreviewRejectsPathsAndCommandsTheHelperCannotConsume() {
+        for path in ["relative", "/a/../b", "/a\u{0}b", "/a\nb"] {
+            XCTAssertThrowsError(try ClaudeBridgeSetupPreview.make(originalSettings: Data("{}".utf8),
+                helperPath: path, downstreamReference: "/fixture/command", editability: .editable))
+        }
+        let original = Data(("{\"statusLine\":{\"type\":\"command\",\"command\":\"" +
+                             String(repeating: "x", count: 8193) + "\"}}").utf8)
+        XCTAssertThrowsError(try ClaudeBridgeSetupPreview.make(originalSettings: original,
+            helperPath: "/fixture/helper", downstreamReference: "/fixture/command", editability: .editable))
     }
 
     func testPreviewAbsentRendererAndManagedShadowedUnknownStates() throws {
