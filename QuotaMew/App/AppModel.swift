@@ -218,9 +218,14 @@ final class AppModel {
         guard !isTerminating else { return }
         let date = now()
         let current = providerStates.map { $0.currentPublication(at: date) }
-        guard current != providerStates else { return }
-        providerStates = current
-        updateLastUpdatedAt()
+        if current != providerStates {
+            providerStates = current
+            updateLastUpdatedAt()
+        }
+        // ContinuousClock does not follow manual changes to the wall clock.
+        guard let deadline = nextRefreshAt, scheduledRefreshTask != nil, !isSleeping else { return }
+        let bound = refreshPolicy.nextRefreshDelay(consecutiveFailureCount: consecutiveFailureCount)
+        scheduleRefresh(after: min(bound, max(0, deadline.timeIntervalSince(date))))
     }
 
     func systemDidWake() {
