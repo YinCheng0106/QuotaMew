@@ -196,10 +196,9 @@ actor CodexAppServerClient: CodexRateLimitsReading, CodexRuntimeDiagnosticReadin
         pendingActivity = nil
         if let connection = lifecycle.beginShutdown() {
             connectionID = nil
-            let invalidation = beginActivityContinuityInvalidation()
-            await connection.stop()
-            await invalidation.value
+            beginDisconnect(connection)
         }
+        await continuityBarrier?.value
         await task?.value
     }
 
@@ -330,7 +329,7 @@ actor CodexAppServerClient: CodexRateLimitsReading, CodexRuntimeDiagnosticReadin
                     timeout: method == .rateLimits ? timeout : activityTimeout
                 )
             } onCancel: {
-                connection.requestStop()
+                connection.requestStopAsynchronously()
             }
         } catch {
             // A consumed, correlated usage error cannot desynchronize the stream.
@@ -356,9 +355,8 @@ actor CodexAppServerClient: CodexRateLimitsReading, CodexRuntimeDiagnosticReadin
 
         if let staleConnection = lifecycle.takeConnection() {
             connectionID = nil
-            let invalidation = beginActivityContinuityInvalidation()
-            await staleConnection.stop()
-            await invalidation.value
+            beginDisconnect(staleConnection)
+            await continuityBarrier?.value
         }
         try Task.checkCancellation()
 
@@ -452,28 +450,30 @@ actor CodexAppServerClient: CodexRateLimitsReading, CodexRuntimeDiagnosticReadin
     }
 
     private func disconnect(_ connection: ManagedCodexConnection) async {
-        let wasCurrent = lifecycle.remove(connection)
-        if wasCurrent { connectionID = nil }
-        let invalidation = wasCurrent ? beginActivityContinuityInvalidation() : nil
-        await connection.stop()
-        await invalidation?.value
+        if lifecycle.remove(connection) {
+            connectionID = nil
+            beginDisconnect(connection)
+        }
+        await continuityBarrier?.value
     }
 
     private func readerFinished(connectionID finishedID: UUID) async {
         guard connectionID == finishedID, let connection = lifecycle.takeConnection() else { return }
         connectionID = nil
-        let invalidation = beginActivityContinuityInvalidation()
-        await connection.stop()
-        await invalidation.value
+        beginDisconnect(connection)
+        await continuityBarrier?.value
     }
 
-    private func beginActivityContinuityInvalidation() -> Task<Void, Never> {
+    private func beginDisconnect(_ connection: ManagedCodexConnection) {
         connectionGeneration &+= 1
         let handler = activityInvalidation.handler
-        let task = Task { if let handler { await handler() } }
-        // One bounded barrier, replaced after each ended connection; no task chain.
-        continuityBarrier = task
-        return task
+        // Publish the barrier before yielding the actor. An idle EOF can race both
+        // shutdown and a replacement request, even if no RPC is active.
+        continuityBarrier = Task {
+            async let stopped: Void = connection.stop()
+            if let handler { await handler() }
+            await stopped
+        }
     }
 
     private static func failureCategory(for error: Error) -> DiagnosticFailureCategory? {
@@ -637,7 +637,7 @@ private final class ExpectedCodexResponse: @unchecked Sendable {
 }
 
 private final class ManagedCodexConnection: @unchecked Sendable {
-    private let condition = NSCondition()
+    private let condition = NSLock()
     private let process: Process
     private let input: FileHandle
     private let output: FileHandle
@@ -648,6 +648,7 @@ private final class ManagedCodexConnection: @unchecked Sendable {
 
     private var didRequestStop = false
     private var didFinishStop = false
+    private var stopWaiters: [CheckedContinuation<Void, Never>] = []
     private var didTimeOut = false
 
     init(
@@ -705,7 +706,7 @@ private final class ManagedCodexConnection: @unchecked Sendable {
                 struct ClientInfo: Encodable {
                     let name = "quota_pulse"
                     let title = "QuotaMew"
-                    let version = "0.1.0"
+                    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
                 }
                 let clientInfo = ClientInfo()
             }
@@ -758,20 +759,23 @@ private final class ManagedCodexConnection: @unchecked Sendable {
         condition.lock()
         didTimeOut = true
         condition.unlock()
-        requestStop()
+        requestStopAsynchronously()
     }
 
     func requestStop() {
-        condition.lock()
-        if didRequestStop {
-            while !didFinishStop {
-                condition.wait()
-            }
-            condition.unlock()
-            return
+        guard claimStop() else { return }
+        finishStop()
+    }
+
+    private func claimStop() -> Bool {
+        condition.withLock {
+            guard !didRequestStop else { return false }
+            didRequestStop = true
+            return true
         }
-        didRequestStop = true
-        condition.unlock()
+    }
+
+    private func finishStop() {
 
         #if DEBUG
         RuntimeDiagnostics.shared.codexConnectionStopping(
@@ -801,8 +805,10 @@ private final class ManagedCodexConnection: @unchecked Sendable {
 
         condition.lock()
         didFinishStop = true
-        condition.broadcast()
+        let waiters = stopWaiters
+        stopWaiters.removeAll()
         condition.unlock()
+        waiters.forEach { $0.resume() }
 
         #if DEBUG
         RuntimeDiagnostics.shared.codexProcessStopped(process.processIdentifier)
@@ -810,13 +816,28 @@ private final class ManagedCodexConnection: @unchecked Sendable {
     }
 
     func stop() async {
-        requestStop()
+        requestStopAsynchronously()
+        await withCheckedContinuation { continuation in
+            let finished = condition.withLock {
+                if didFinishStop { return true }
+                stopWaiters.append(continuation)
+                return false
+            }
+            if finished { continuation.resume() }
+        }
         await stdoutTask.value
         #if DEBUG
         RuntimeDiagnostics.shared.codexStdoutReaderStopped(
             processID: process.processIdentifier
         )
         #endif
+    }
+
+    // Keep the bounded TERM grace period and waitUntilExit off cooperative
+    // executors. Only synchronous application termination/deinit may own it inline.
+    func requestStopAsynchronously() {
+        guard claimStop() else { return }
+        DispatchQueue.global().async { self.finishStop() }
     }
 
     private var timedOut: Bool {

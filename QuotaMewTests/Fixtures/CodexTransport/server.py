@@ -2,6 +2,7 @@
 import json
 import os
 import selectors
+import signal
 import sys
 
 control = os.open(sys.argv[1], os.O_RDWR)
@@ -27,6 +28,10 @@ while True:
                 action = message["action"]
                 if action == "eof":
                     sys.exit(0)
+                if action == "idle-stubborn":
+                    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+                    print("not-json", flush=True)
+                    signal.pause()
                 if action == "oversized":
                     print("x" * 4097, flush=True)
                 elif action == "valid-production-boundary":

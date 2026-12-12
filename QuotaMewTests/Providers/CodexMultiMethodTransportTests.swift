@@ -632,6 +632,28 @@ final class CodexMultiMethodTransportTests: XCTestCase {
         }
     }
 
+    func testIdleFailureWaitsForStubbornChildBeforeReplacementOrShutdown() async throws {
+        for shutdown in [true, false] {
+            let server = try ScriptedCodexServer()
+            let gate = ContinuityInvalidationGate()
+            server.client.setActivityInvalidationHandler { await gate.block() }
+            do {
+                let first = try await server.quota()
+                try server.send(action: "idle-stubborn")
+                await gate.waitForEntry()
+                await gate.release()
+                if shutdown {
+                    await server.client.shutdown()
+                } else {
+                    let next = try await server.quota()
+                    XCTAssertNotEqual(first.pid, next.pid)
+                }
+                XCTAssertTrue(isReaped(first.pid))
+                await server.close()
+            } catch { await gate.release(); await server.close(); throw error }
+        }
+    }
+
     func testReconnectWaitsForContinuityClearingBeforeReplacementRPC() async throws {
         let server = try ScriptedCodexServer()
         let gate = ContinuityInvalidationGate()
