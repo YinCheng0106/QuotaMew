@@ -187,7 +187,12 @@ final class AppModel {
         return CompatibilityDiagnosticsSnapshot(
             environment: diagnosticEnvironment,
             providerStates: providerStates.map { $0.currentPublication(at: date) },
-            providerContexts: contexts,
+            // The runtime lookup can suspend across an enablement change.
+            providerContexts: contexts.map {
+                ProviderDiagnosticContext(providerID: $0.providerID,
+                                          isEnabled: enabledProviderIDs.contains($0.providerID),
+                                          runtime: $0.runtime)
+            },
             lastRefreshAttemptAt: lastRefreshAttemptAt
         )
     }

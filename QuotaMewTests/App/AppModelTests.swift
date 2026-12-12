@@ -81,6 +81,22 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.providerStates.first?.status, .loading)
     }
 
+    func testDiagnosticsUseCurrentEnablementAfterRuntimeLookup() async throws {
+        let gate = AppModelProviderGate()
+        let provider = GatedAppModelProvider(capturedAt: .now, gate: gate)
+        let model = AppModel(providerIDs: [.codex],
+                             refreshCoordinator: RefreshCoordinator(usageService: UsageService(providers: [provider])),
+                             notificationService: TestNotificationService(), observesLifecycle: false)
+        let lookup = Task { await model.compatibilityDiagnostics() }
+        await gate.waitForFetch()
+        model.applyProviderEligibilityChange(.codex, isEnabled: false)
+        await gate.open()
+        let snapshot = await lookup.value
+        let diagnostic = try XCTUnwrap(snapshot.providers.first)
+        XCTAssertEqual(diagnostic.availability, .disabled)
+        XCTAssertFalse(diagnostic.isEnabled)
+    }
+
     func testTerminationFencesProviderIgnoringCancellation() async {
         let gate = AppModelProviderGate()
         let provider = GatedAppModelProvider(capturedAt: .now, gate: gate)
@@ -252,6 +268,11 @@ private struct GatedAppModelProvider: UsageProvider {
     let id = ProviderID.codex
     let capturedAt: Date
     let gate: AppModelProviderGate
+
+    func runtimeDiagnostic() async -> ProviderRuntimeDiagnostic {
+        await gate.fetched()
+        return .unknown
+    }
 
     func fetchUsage() async throws -> ProviderUsageSnapshot {
         await gate.fetched()
