@@ -205,11 +205,19 @@ def binary_architectures(executable):
     return arches
 
 
+def signing_outputs(path):
+    # codesign --display defaults to a single architecture even on a universal binary.
+    path = Path(path)
+    executable = path / "Contents/MacOS/QuotaMew" if path.name == "QuotaMew.app" else path
+    for arch in sorted(binary_architectures(executable)):
+        yield checked(["/usr/bin/codesign", "--display", "--verbose=4", "--architecture", arch.decode(), str(path)])
+
+
 def signing_identifier(path):
-    output = checked(["/usr/bin/codesign", "--display", "--verbose=4", str(path)])
-    identifier = re.findall(rb"(?m)^Identifier=(\S+)$", output)
     expected = HELPER_ID if path.name == "ClaudeQuotaBridge" else BUNDLE_ID
-    require(identifier == [expected.encode("ascii")], "Unexpected signing identifier")
+    for output in signing_outputs(path):
+        identifier = re.findall(rb"(?m)^Identifier=(\S+)$", output)
+        require(identifier == [expected.encode("ascii")], "Unexpected signing identifier")
 
 
 def signing_team(path, kind):
@@ -220,15 +228,16 @@ def signing_team(path, kind):
     if developer_id:
         requirement += ' and ! (entitlement["com.apple.security.get-task-allow"] exists)'
     checked(["/usr/bin/codesign", "--verify", "--strict", requirement, str(path)])
-    output = checked(["/usr/bin/codesign", "--display", "--verbose=4", str(path)])
-    team = re.findall(rb"(?m)^TeamIdentifier=([A-Z0-9]{10})$", output)
     authority = b"Developer ID Application: " if developer_id else b"Apple Development: "
-    require(team == [expected_team.encode("ascii")] and any(line.startswith(b"Authority=" + authority) for line in output.splitlines()),
-            "Missing or inconsistent signing evidence")
-    if developer_id:
-        require(re.search(rb"(?m)^CodeDirectory .*flags=0x[0-9a-fA-F]+\([^)]*\bruntime\b", output)
-                and b"\nTimestamp=" in output, "Missing hardened runtime or secure timestamp")
-    return team[0]
+    for output in signing_outputs(path):
+        team = re.findall(rb"(?m)^TeamIdentifier=([A-Z0-9]{10})$", output)
+        authorities = re.findall(rb"(?m)^Authority=(.+)$", output)
+        require(team == [expected_team.encode("ascii")] and authorities and authorities[0].startswith(authority),
+                "Missing or inconsistent signing evidence")
+        if developer_id:
+            require(re.search(rb"(?m)^CodeDirectory .*flags=0x[0-9a-fA-F]+\([^)]*\bruntime\b", output)
+                    and re.search(rb"(?m)^Timestamp=.+$", output), "Missing hardened runtime or secure timestamp")
+    return expected_team.encode("ascii")
 
 
 def inspect_bundle(app, configuration, signing_type=None):

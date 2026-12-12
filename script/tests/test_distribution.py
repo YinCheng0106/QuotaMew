@@ -82,7 +82,8 @@ class DistributionTests(unittest.TestCase):
                     r.binary_architectures(helper)
 
     @patch.dict(os.environ, QUOTAMEW_EXPECTED_TEAM_ID="123456789A")
-    def test_signing_team_runtime_and_secure_timestamp(self):
+    @patch.object(r, "binary_architectures", return_value={b"arm64"})
+    def test_signing_team_runtime_and_secure_timestamp(self, _architectures):
         output = (b"Authority=Developer ID Application: FAKE_PRIVATE\nTeamIdentifier=123456789A\n"
                   b"CodeDirectory v=20500 size=500 flags=0x10000(runtime)\nTimestamp=example\n")
         with patch.object(r, "checked", side_effect=[b"", output]) as checks:
@@ -97,6 +98,22 @@ class DistributionTests(unittest.TestCase):
             with patch.object(r, "checked", side_effect=[b"", output.replace(key, b"")]):
                 with self.assertRaises(r.ManifestError):
                     r.signing_team("app", "developer-id")
+
+    @patch.dict(os.environ, QUOTAMEW_EXPECTED_TEAM_ID="123456789A")
+    def test_signing_policy_applies_to_every_slice(self):
+        good = (b"Identifier=dev.quotapulse.app\nAuthority=Developer ID Application: FAKE\n"
+                b"TeamIdentifier=123456789A\nCodeDirectory flags=0x10000(runtime)\nTimestamp=example\n")
+        for field in (b"TeamIdentifier", b"Timestamp", b"runtime", b"Identifier="):
+            def inspect(args):
+                if "--display" not in args:
+                    return b""
+                return good.replace(field, b"bad") if "x86_64" in args else good
+            with self.subTest(field=field), patch.object(r, "checked", side_effect=inspect), \
+                 patch.object(r, "binary_architectures", return_value={b"arm64", b"x86_64"}):
+                with self.assertRaises(r.ManifestError):
+                    app = Path("QuotaMew.app")
+                    r.signing_identifier(app)
+                    r.signing_team(app, "developer-id")
 
     def test_exact_artifact_verification_and_tampering(self):
         data = candidate()
@@ -133,6 +150,19 @@ class DistributionTests(unittest.TestCase):
             self.assertEqual(len(list((root / "dist").glob("*.dmg"))), 1)
             marker = root / "dist/.quotamew-build-7.sha256"
             self.assertIn("QuotaMew-v0.3.0-beta.2.dmg", marker.read_text())
+            original = marker.read_bytes()
+            (root / "dist/QuotaMew-v0.3.0-beta.2.dmg.sha256").write_bytes(b"changed")
+            self.assertEqual(marker.read_bytes(), original)
+
+    def test_reserved_higher_build_blocks_an_older_candidate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "dist").mkdir()
+            (root / "dist/.quotamew-build-8.sha256").touch()
+            with patch.object(package_dmg, "validate_source", return_value=7), patch.object(r, "checked"), \
+                 patch.object(package_dmg, "create_image", side_effect=lambda folder, image: image.write_bytes(b"new")):
+                with self.assertRaisesRegex(r.ManifestError, "reserved"):
+                    package_dmg.package(root, "0.3.0-beta.2")
 
     def test_packaging_does_not_overwrite_or_remove_existing_files(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -149,7 +179,7 @@ class DistributionTests(unittest.TestCase):
                 package_dmg.package(root, version)
             self.assertEqual(dmg.read_text(), "keep")
             dmg.unlink()
-            with patch.object(package_dmg, "validate_source"), patch.object(r, "checked"), \
+            with patch.object(package_dmg, "validate_source", return_value=7), patch.object(r, "checked"), \
                  patch.object(package_dmg, "create_image", side_effect=OSError("simulated failure")):
                 with self.assertRaises(OSError):
                     package_dmg.package(root, version)
@@ -160,7 +190,7 @@ class DistributionTests(unittest.TestCase):
                 image.write_bytes(b"new")
                 dmg.write_text("concurrent")
 
-            with patch.object(package_dmg, "validate_source"), patch.object(r, "checked"), \
+            with patch.object(package_dmg, "validate_source", return_value=7), patch.object(r, "checked"), \
                  patch.object(package_dmg, "create_image", side_effect=race), self.assertRaises(FileExistsError):
                 package_dmg.package(root, version)
             self.assertEqual(dmg.read_text(), "concurrent")
