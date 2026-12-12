@@ -153,7 +153,7 @@ QuotaMew 使用同一個 app target，透過 Xcode build configuration 隔離 ma
 
 目前產物檔名與 executable 使用 `QuotaMew.app`／`QuotaMew`，test host 與操作指令也必須使用這組名稱；在 Finder、系統通知與相關 macOS 設定中，Debug 以 `QuotaMew Debug` 顯示。要驗證 Release runtime 時，務必明確使用 Release 產物的完整路徑，不要把 Debug build 複製、改名或註冊成 production app。
 
-App-hosted live tests 的 UserDefaults opt-in 也必須寫入 Debug domain：`runLiveNotificationTest` 與 `runLiveCodexProviderTest` 都使用 `dev.quotapulse.development.app`，測試後立即刪除。不要再把這些 development-only keys 寫入 `dev.quotapulse.app`。
+六個真實服務／系統通知測試僅允許 Debug host（`dev.quotapulse.development.app`）及單次測試程序明示的環境變數。不要寫入偏好設定。取得對應授權後，依各測試的 `requireLiveTest` 參數，僅為該次 `xcodebuild` 設定 `TEST_RUNNER_<旗標>=1`，並以 `-only-testing` 限制目標。未執行應列為跳過。
 
 一般 XCTest 也是 app-hosted，但 production composition root 會在 controller factory 執行前辨識 XCTest，完全略過 `StatusItemController`／`NSStatusItem` 建立。`QuotaMew.xcscheme` 因此恢復 `parallelizable = YES`；完整 suite 的 acceptance gate 是所有並行 test-host process 都建立零 status item，必要時再用 Control Center read-only log 抽查。Controller 行為由 injected fake status item／popover 的單元測試覆蓋，不靠真實 system UI。所有直接修改 `SettingsStore` 的 tests 必須繼續使用 UUID suite 並清除 domain；完整測試前後也應抽查 `presentation.menu-bar-extra.requested` 沒有改變。System-level Control Center allowance 與實際像素可見性不是普通 XCTest 的驗證項目。
 

@@ -7,9 +7,7 @@ import XCTest
 @MainActor
 final class ActivityWindowLiveTests: XCTestCase {
     func testLiveProductionWindowWhenExplicitlyEnabled() async throws {
-        guard ProcessInfo.processInfo.environment["QUOTAMEW_RUN_LIVE_ACTIVITY_WINDOW_TEST"] == "1" else {
-            throw XCTSkip("Opt-in live activity window check disabled")
-        }
+        try requireLiveTest("QUOTAMEW_RUN_LIVE_ACTIVITY_WINDOW_TEST")
         let name = "M4Live-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!
         defer { defaults.removePersistentDomain(forName: name) }

@@ -379,13 +379,7 @@ final class CodexProviderTests: XCTestCase {
     }
 
     func testLiveCodexProviderWhenExplicitlyEnabled() async throws {
-        let debugBundleIdentifier = "dev.quotapulse.development.app"
-        let isEnabled = ProcessInfo.processInfo.environment["QUOTAPULSE_RUN_LIVE_CODEX_TEST"] == "1"
-            || UserDefaults.standard.bool(forKey: "runLiveCodexProviderTest")
-        guard isEnabled else {
-            throw XCTSkip("Set QUOTAPULSE_RUN_LIVE_CODEX_TEST=1 for the opt-in live provider check.")
-        }
-        XCTAssertEqual(Bundle.main.bundleIdentifier, debugBundleIdentifier)
+        try requireLiveTest("QUOTAPULSE_RUN_LIVE_CODEX_TEST")
 
         let locator = CodexExecutableLocator()
         let runtime = try XCTUnwrap(locator.locate())
