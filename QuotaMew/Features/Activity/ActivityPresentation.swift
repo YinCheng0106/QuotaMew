@@ -56,7 +56,7 @@ enum ActivityChartAxisPolicy {
         guard !points.isEmpty else { return [] }
         let spacing = period == .thirtyDays ? thirtyDayTickSpacing : minimumTickSpacing
         let preferredCount = period == .thirtyDays ? 5 : points.count
-        let capacity = max(2, Int(max(0, availableWidth) / spacing))
+        let capacity = max(2, Int(min(Double(preferredCount), max(0, availableWidth) / spacing)))
         let tickCount = min(points.count, preferredCount, capacity)
         guard tickCount > 1 else {
             return [ActivityChartAxisTick(sourceDate: points[0].sourceDate, label: compactLabel(points[0]))]

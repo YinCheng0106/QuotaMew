@@ -6,7 +6,8 @@ enum ResetCountdown {
         now: Date,
         locale: Locale = .autoupdatingCurrent
     ) -> String {
-        guard let resetAt else {
+        guard let resetAt, resetAt.timeIntervalSince1970.isFinite,
+              now.timeIntervalSince1970.isFinite else {
             return AppLocalization.string("Reset time unavailable", locale: locale)
         }
 
@@ -15,7 +16,10 @@ enum ResetCountdown {
             return AppLocalization.string("Refresh needed", locale: locale)
         }
 
-        let totalMinutes = Int((seconds / 60).rounded(.up))
+        guard let totalMinutes = Int(exactly: (seconds / 60).rounded(.up)),
+              totalMinutes <= Int.max / 60 else {
+            return AppLocalization.string("Reset time unavailable", locale: locale)
+        }
         return AppLocalization.countdownDuration(totalMinutes: totalMinutes, locale: locale)
             ?? AppLocalization.string("Reset time unavailable", locale: locale)
     }

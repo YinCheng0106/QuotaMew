@@ -373,15 +373,7 @@ struct ResetNotificationPolicy: Equatable, Sendable {
     }
 
     private func normalizedMinute(_ date: Date) -> Int64? {
-        let minute = (date.timeIntervalSince1970 / 60).rounded()
-        guard
-            minute.isFinite,
-            minute >= Double(Int64.min),
-            minute <= Double(Int64.max)
-        else {
-            return nil
-        }
-        return Int64(minute)
+        Int64(exactly: (date.timeIntervalSince1970 / 60).rounded())
     }
 
     private func notificationIdentifier(

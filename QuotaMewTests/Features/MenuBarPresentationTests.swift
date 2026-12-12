@@ -7,6 +7,15 @@ final class MenuBarPresentationTests: XCTestCase {
     private let english = Locale(identifier: "en")
     private let traditionalChinese = Locale(identifier: "zh-Hant-TW")
 
+    func testRegularBucketWinsSameDurationRegardlessOfLexicalOrder() {
+        let auxiliary = window("codex.aux.primary", used: 70, duration: .seconds(18_000))
+        let normal = window("codex.codex.primary", used: 14, duration: .seconds(18_000))
+        for windows in [[auxiliary, normal], [normal, auxiliary]] {
+            XCTAssertEqual(presentation(codexState(windows), style: .single, selection: .fiveHour)
+                .compactText(locale: english), "5H 86%")
+        }
+    }
+
     func testSingleSelectionsUseSemanticWindowsAndCompactIdentifiers() {
         let state = codexState([
             window("codex.codex.secondary", used: 14, duration: .seconds(18_000)),

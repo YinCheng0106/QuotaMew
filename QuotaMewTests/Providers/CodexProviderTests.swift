@@ -3,6 +3,26 @@ import XCTest
 @testable import QuotaMew
 
 final class CodexProviderTests: XCTestCase {
+    func testBoundsUntrustedIdentifiersCardinalityLabelsAndResetDates() async throws {
+        let bucket = CodexRateLimitBucket(limitId: nil, limitName: "FAKE_SECRET\nembedded",
+            primary: .init(usedPercent: 23, windowDurationMins: 300, resetsAt: 1e100), secondary: nil)
+        for keys in [[""], ["private/path"], [String(repeating: "a", count: 241)],
+                     (0...16).map { "bucket_\($0)" }] {
+            let map = Dictionary(uniqueKeysWithValues: keys.map { ($0, bucket) })
+            let provider = CodexProvider(reader: StubCodexRateLimitsReader(result: .success(
+                .init(rateLimits: nil, rateLimitsByLimitId: map))))
+            do { _ = try await provider.fetchUsage(); XCTFail("Unsafe map accepted") }
+            catch { XCTAssertEqual(error as? CodexProviderError, .noRateLimits) }
+        }
+        let provider = CodexProvider(reader: StubCodexRateLimitsReader(result: .success(
+            .init(rateLimits: bucket, rateLimitsByLimitId: nil))))
+        let snapshot = try await provider.fetchUsage()
+        let window = try XCTUnwrap(snapshot.windows.first)
+        XCTAssertNil(window.resetAt)
+        XCTAssertFalse(window.label.contains("FAKE_SECRET"))
+        XCTAssertEqual(window.usedPercentage, 23)
+    }
+
     func testObservedReserveBucketMappingKeepsProviderDataAndPresentsRegularQuotaFirst() async throws {
         // Sanitized metadata shape; all percentages/timestamps below are synthetic.
         let response = CodexRateLimitsResult(rateLimits: nil, rateLimitsByLimitId: [

@@ -203,6 +203,10 @@ struct MenuBarPresentation: Equatable, Sendable {
                         window: window
                     ).menuBarQuotaSelection == selection
             }
-            .min { $0.id < $1.id }
+            .min { lhs, rhs in
+                let left = UsageWindowPresentation(providerID: state.providerID, window: lhs).isRegularCodex
+                let right = UsageWindowPresentation(providerID: state.providerID, window: rhs).isRegularCodex
+                return left == right ? lhs.id < rhs.id : left
+            }
     }
 }

@@ -229,9 +229,9 @@ private struct ActivityTrendView: View {
                         AxisGridLine()
                         AxisTick()
                         AxisValueLabel {
-                            if let amount = value.as(Double.self), amount.isFinite,
-                               amount >= 0, amount <= Double(Int64.max) {
-                                Text(verbatim: ActivityFormatting.compact(Int64(amount.rounded()), locale: locale))
+                            if let amount = value.as(Double.self), amount >= 0,
+                               let tick = Int64(exactly: amount.rounded()) {
+                                Text(verbatim: ActivityFormatting.compact(tick, locale: locale))
                             }
                         }
                     }

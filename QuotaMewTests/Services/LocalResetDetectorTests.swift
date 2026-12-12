@@ -6,6 +6,21 @@ final class LocalResetDetectorTests: XCTestCase {
     private let detector = LocalResetDetector.standard
     private let start = Date(timeIntervalSince1970: 2_000_000_000)
 
+    func testOverflowingPersistedGapRebaselinesAndUnrepresentableMinutesAreIgnored() {
+        func observation(_ reset: Date) -> ProviderState {
+            state(providerID: .codex, windowID: "primary", usedPercentage: 10,
+                  resetAt: reset, capturedAt: start, duration: .seconds(18_000))
+        }
+        let current = observation(start.addingTimeInterval(3600))
+        var prior = detector.evaluate([current], state: .init(), now: start).state
+        prior.entries[0].capturedAtSecond = .min
+        let result = detector.evaluate([current], state: prior, now: start)
+        XCTAssertTrue(result.resets.isEmpty)
+        XCTAssertEqual(result.state.entries.first?.capturedAtSecond, 2_000_000_000)
+        let invalid = observation(Date(timeIntervalSince1970: Double(Int64.max) * 60))
+        XCTAssertTrue(detector.evaluate([invalid], state: .init(), now: start).state.entries.isEmpty)
+    }
+
     func testDetectsGenuineFiveHourResetTransition() {
         let oldReset = start.addingTimeInterval(60 * 60)
         let before = state(
