@@ -125,7 +125,7 @@ actor CodexAppServerClient: CodexRateLimitsReading, CodexRuntimeDiagnosticReadin
         }
     }
 
-    // Transport only: no activity-domain mapping, persistence, or production caller yet.
+    // Activity mapping lives in the adapter, outside the transport.
     // Activity may reuse a healthy quota connection, but never launches/reconnects one.
     func readAccountUsageTransport() async throws -> CodexAccountUsageTransportResult {
         guard case .accountUsage(let result) = try await request(.accountUsage) else {
@@ -154,7 +154,7 @@ actor CodexAppServerClient: CodexRateLimitsReading, CodexRuntimeDiagnosticReadin
             )
         }
 
-        let isConnected = lifecycle.connection?.isHealthy == true
+        let isConnected = connectionID != nil && lifecycle.connection?.isHealthy == true
         let appServerState: DiagnosticAppServerState
         if isConnected {
             appServerState = .connected
@@ -296,6 +296,8 @@ actor CodexAppServerClient: CodexRateLimitsReading, CodexRuntimeDiagnosticReadin
     }
 
     #if DEBUG
+    private(set) var initializedVersion: String?
+
     // Admission synchronization for deterministic transport tests; no payload or runtime polling.
     func requestQueueCounts() -> (active: Int, quota: Int, activity: Int) {
         (activeRequest?.waiters.count ?? 0, pendingQuota?.waiters.count ?? 0,
@@ -307,9 +309,10 @@ actor CodexAppServerClient: CodexRateLimitsReading, CodexRuntimeDiagnosticReadin
         // A lost connection clears activity before any replacement RPC can begin.
         await continuityBarrier?.value
         try Task.checkCancellation()
+        let deadline = ContinuousClock.now.advanced(by: method == .rateLimits ? timeout : activityTimeout)
         let connection: ManagedCodexConnection
         if method == .rateLimits {
-            connection = try await healthyConnection()
+            connection = try await healthyConnection(deadline: deadline)
         } else {
             guard let healthy = lifecycle.connection, healthy.isHealthy else {
                 throw CodexAppServerError.noResponse
@@ -326,7 +329,7 @@ actor CodexAppServerClient: CodexRateLimitsReading, CodexRuntimeDiagnosticReadin
                 try connection.writeRequest(CodexRequest(id: requestID, method: method))
                 return try await response(
                     id: requestID, from: connection,
-                    timeout: method == .rateLimits ? timeout : activityTimeout
+                    timeout: ContinuousClock.now.duration(to: deadline)
                 )
             } onCancel: {
                 connection.requestStopAsynchronously()
@@ -343,7 +346,7 @@ actor CodexAppServerClient: CodexRateLimitsReading, CodexRuntimeDiagnosticReadin
         }
     }
 
-    private func healthyConnection() async throws -> ManagedCodexConnection {
+    private func healthyConnection(deadline: ContinuousClock.Instant) async throws -> ManagedCodexConnection {
         if let connection = lifecycle.connection, connection.isHealthy {
             #if DEBUG
             RuntimeDiagnostics.shared.codexConnectionBecameHealthy(
@@ -381,6 +384,9 @@ actor CodexAppServerClient: CodexRateLimitsReading, CodexRuntimeDiagnosticReadin
         let connection: ManagedCodexConnection
         do {
             connection = try lifecycle.launch {
+                // A child can close stdin while still alive. Keep EPIPE local to this pipe.
+                guard fcntl(standardInput.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) == 0
+                else { throw CodexAppServerError.launchFailed }
                 try process.run()
                 return ManagedCodexConnection(
                     process: process,
@@ -407,9 +413,16 @@ actor CodexAppServerClient: CodexRateLimitsReading, CodexRuntimeDiagnosticReadin
 
         do {
             try connection.writeInitialization(id: Self.initializeRequestID)
+            let reply = try await response(id: Self.initializeRequestID, from: connection,
+                                           timeout: ContinuousClock.now.duration(to: deadline))
+            try Task.checkCancellation()
+            guard case .initialized(let version) = reply, lifecycle.connection === connection,
+                  !isShutdown else { throw CodexAppServerError.noResponse }
+            try connection.acknowledgeInitialization()
             connectionID = newConnectionID
             connectionGeneration &+= 1
             #if DEBUG
+            initializedVersion = version
             RuntimeDiagnostics.shared.codexConnectionBecameHealthy(
                 processID: connection.processIdentifier
             )
@@ -463,6 +476,9 @@ actor CodexAppServerClient: CodexRateLimitsReading, CodexRuntimeDiagnosticReadin
     }
 
     private func beginDisconnect(_ connection: ManagedCodexConnection) {
+        #if DEBUG
+        initializedVersion = nil
+        #endif
         connectionGeneration &+= 1
         let handler = activityInvalidation.handler
         // Publish the barrier before yielding the actor. An idle EOF can race both
@@ -502,6 +518,7 @@ private final class CodexActivityInvalidationRelay: @unchecked Sendable {
 }
 
 private enum CodexRequestMethod: String, Encodable, Sendable {
+    case initialize
     case rateLimits = "account/rateLimits/read"
     case accountUsage = "account/usage/read"
 }
@@ -512,8 +529,25 @@ private struct CodexRequest: Encodable, Sendable {
 }
 
 private enum CodexTransportResult: Sendable {
+    case initialized(String?)
     case rateLimits(CodexRateLimitsResult)
     case accountUsage(CodexAccountUsageTransportResult)
+}
+
+private struct CodexInitialization: Decodable {
+    let userAgent: String
+
+    // Never retain or emit the host description or an unvalidated version.
+    var version: String? {
+        #if DEBUG
+        guard let product = userAgent.split(separator: " ", maxSplits: 1).first,
+              let suffix = product.split(separator: "/", maxSplits: 1).last,
+              suffix.wholeMatch(of: /[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}/) != nil else { return nil }
+        return String(suffix)
+        #else
+        return nil
+        #endif
+    }
 }
 
 private struct CodexResponseHeader: Decodable {
@@ -576,6 +610,10 @@ private final class CodexConnectionLifecycle: @unchecked Sendable {
     // Do not perform RPC writes or wait for shutdown under this lock.
     func launch(_ create: () throws -> ManagedCodexConnection) throws -> ManagedCodexConnection {
         try lock.withLock {
+            // A delayed OS reap must not allow two children to overlap.
+            if let retiring, retiring.finishedAwaitingReap, !retiring.childStillExists {
+                self.retiring = nil
+            }
             guard !isShutdown, currentConnection == nil, retiring == nil else { throw CancellationError() }
             let connection = try create()
             currentConnection = connection
@@ -605,7 +643,7 @@ private final class CodexConnectionLifecycle: @unchecked Sendable {
 
     func didStop(_ connection: ManagedCodexConnection) {
         lock.withLock {
-            if retiring === connection { retiring = nil }
+            if retiring === connection, !connection.childStillExists { retiring = nil }
         }
     }
 
@@ -716,6 +754,13 @@ private final class ManagedCodexConnection: @unchecked Sendable {
         process.processIdentifier
     }
 
+    var finishedAwaitingReap: Bool { condition.withLock { didFinishStop } }
+
+    var childStillExists: Bool {
+        let pid = process.processIdentifier
+        return process.isRunning && (kill(pid, 0) == 0 || errno != ESRCH)
+    }
+
     func writeInitialization(id: Int) throws {
         struct Initialize: Encodable {
             struct Params: Encodable {
@@ -730,14 +775,19 @@ private final class ManagedCodexConnection: @unchecked Sendable {
             let id: Int
             let params = Params()
         }
+        expectedResponse.set(CodexRequest(id: id, method: .initialize))
+        var data = try JSONEncoder().encode(Initialize(id: id))
+        data.append(0x0A)
+        try write(data)
+    }
+
+    func acknowledgeInitialization() throws {
         struct Initialized: Encodable {
             struct Params: Encodable {}
             let method = "initialized"
             let params = Params()
         }
-        var data = try JSONEncoder().encode(Initialize(id: id))
-        data.append(0x0A)
-        data.append(try JSONEncoder().encode(Initialized()))
+        var data = try JSONEncoder().encode(Initialized())
         data.append(0x0A)
         try write(data)
     }
@@ -797,31 +847,33 @@ private final class ManagedCodexConnection: @unchecked Sendable {
         try? input.close()
         try? output.close()
 
-        if process.isRunning {
+        if childStillExists {
             process.terminate()
         }
 
-        for _ in 0..<50 where process.isRunning {
+        for _ in 0..<50 {
+            guard childStillExists else { break }
             usleep(10_000)
         }
-        if process.isRunning {
+        if childStillExists {
             kill(process.processIdentifier, SIGKILL)
         }
-        // Foundation has already observed and reaped the child once isRunning becomes false.
-        if process.isRunning {
-            process.waitUntilExit()
+        // waitUntilExit can spin its run loop after a forced exit has already been
+        // observed by the kernel. Let Foundation reap, with a bounded join on this queue.
+        for _ in 0..<200 {
+            guard childStillExists else { break }
+            usleep(10_000)
         }
 
+        #if DEBUG
+        RuntimeDiagnostics.shared.codexProcessStopped(process.processIdentifier)
+        #endif
         condition.lock()
         didFinishStop = true
         let waiters = stopWaiters
         stopWaiters.removeAll()
         condition.unlock()
         waiters.forEach { $0.resume() }
-
-        #if DEBUG
-        RuntimeDiagnostics.shared.codexProcessStopped(process.processIdentifier)
-        #endif
     }
 
     func stop() async {
@@ -932,6 +984,10 @@ private enum CodexStdoutReader {
         let result: Result<CodexTransportResult, CodexAppServerError>
         do {
             switch method {
+            case .initialize:
+                let initialization = try decodeResult(CodexInitialization.self, from: data)
+                guard !initialization.userAgent.isEmpty else { throw CodexAppServerError.invalidResponse }
+                result = .success(.initialized(initialization.version))
             case .rateLimits:
                 result = .success(.rateLimits(try decodeResult(CodexRateLimitsResult.self, from: data)))
             case .accountUsage:

@@ -5,9 +5,53 @@ import XCTest
 @testable import QuotaMew
 
 final class CodexAppServerClientTests: XCTestCase {
+    func testInitializationFailureCannotBeMaskedByAQuotaResult() async {
+        let script = #"""
+        IFS= read -r initialize
+        printf '%s\n' '{"id":1,"error":{"code":-32600}}'
+        IFS= read -r initialized
+        IFS= read -r quota
+        printf '%s\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":42}}}}'
+        """#
+        let client = CodexAppServerClient(executableURL: URL(fileURLWithPath: "/bin/sh"),
+                                          arguments: ["-c", script], timeout: .seconds(1))
+        do {
+            _ = try await client.readRateLimits()
+            XCTFail("Rejected initialization must stop the connection")
+        } catch {
+            XCTAssertEqual(error as? CodexAppServerError, .serverError(code: -32600))
+        }
+        await client.shutdown()
+    }
+
+    func testClosedChildInputReturnsAnErrorInsteadOfDeliveringSIGPIPE() async throws {
+        let script = #"""
+        IFS= read -r initialize
+        printf '%s\n' '{"id":1,"result":{"userAgent":"fixture/1.2.3"}}'
+        IFS= read -r initialized
+        IFS= read -r quota
+        exec 0<&-
+        printf '%s\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":25}}}}'
+        exec /bin/sleep 5
+        """#
+        let client = CodexAppServerClient(executableURL: URL(fileURLWithPath: "/bin/sh"),
+                                          arguments: ["-c", script], timeout: .seconds(1))
+        _ = try await client.readRateLimits()
+        let version = await client.initializedVersion
+        XCTAssertEqual(version, "1.2.3")
+        do {
+            _ = try await client.readRateLimits()
+            XCTFail("Closed stdin must invalidate the connection")
+        } catch {
+            XCTAssertEqual(error as? CodexAppServerError, .noResponse)
+        }
+        await client.shutdown()
+    }
+
     func testRepeatedReadsReuseOneHealthyProcess() async throws {
         let script = #"""
         IFS= read -r initialize
+        printf '%s\n' '{"id":1,"result":{"userAgent":"fixture/1.2.3"}}'
         IFS= read -r initialized
         count=0
         while IFS= read -r rate_limits; do
@@ -33,6 +77,7 @@ final class CodexAppServerClientTests: XCTestCase {
     func testConcurrentReadsShareOneRequestAndOneProcess() async throws {
         let script = #"""
         IFS= read -r initialize
+        printf '%s\n' '{"id":1,"result":{"userAgent":"fixture/1.2.3"}}'
         IFS= read -r initialized
         count=0
         while IFS= read -r rate_limits; do
@@ -72,6 +117,7 @@ final class CodexAppServerClientTests: XCTestCase {
         launch_count=$((launch_count + 1))
         printf '%s' "$launch_count" > "$0"
         IFS= read -r initialize
+        printf '%s\n' '{"id":1,"result":{"userAgent":"fixture/1.2.3"}}'
         IFS= read -r initialized
         IFS= read -r rate_limits
         if [ "$launch_count" -eq 1 ]; then
@@ -112,6 +158,7 @@ final class CodexAppServerClientTests: XCTestCase {
         let script = #"""
         printf '%s' "$$" > "$0"
         IFS= read -r initialize
+        printf '%s\n' '{"id":1,"result":{"userAgent":"fixture/1.2.3"}}'
         IFS= read -r initialized
         IFS= read -r rate_limits
         printf '%s\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":25}}}}'
@@ -141,6 +188,7 @@ final class CodexAppServerClientTests: XCTestCase {
         let script = #"""
         printf '%s' "$$" > "$0"
         IFS= read -r initialize
+        printf '%s\n' '{"id":1,"result":{"userAgent":"fixture/1.2.3"}}'
         IFS= read -r initialized
         IFS= read -r rate_limits
         printf '%s\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":25}}}}'
@@ -170,7 +218,9 @@ final class CodexAppServerClientTests: XCTestCase {
         let script = #"""
         trap '' TERM
         printf '%s' "$$" > "$0"
-        for line in 1 2 3; do IFS= read -r request; done
+        IFS= read -r initialize
+        printf '%s\n' '{"id":1,"result":{"userAgent":"fixture/1.2.3"}}'
+        for line in 2 3; do IFS= read -r request; done
         printf '%s\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":25}}}}'
         while [ ! -f "$0.go" ]; do /bin/sleep 0.01; done
         exec 1>&-
@@ -192,9 +242,9 @@ final class CodexAppServerClientTests: XCTestCase {
     func testReadsDocumentedRateLimitResponseFromProcess() async throws {
         let script = #"""
         IFS= read -r initialize
+        printf '%s\n' '{"id":1,"result":{"userAgent":"fixture/1.2.3"}}'
         IFS= read -r initialized
         IFS= read -r rate_limits
-        printf '%s\n' '{"id":1,"result":{}}'
         printf '%s\n' '{"id":2,"result":{"rateLimits":{"limitId":"codex","limitName":null,"primary":{"usedPercent":25,"windowDurationMins":300,"resetsAt":2000003600},"secondary":null},"rateLimitsByLimitId":null}}'
         """#
         let client = CodexAppServerClient(
@@ -215,6 +265,7 @@ final class CodexAppServerClientTests: XCTestCase {
     func testHealthyRequestProducesConnectedCompatibleRuntimeDiagnostic() async throws {
         let script = #"""
         IFS= read -r initialize
+        printf '%s\n' '{"id":1,"result":{"userAgent":"fixture/1.2.3"}}'
         IFS= read -r initialized
         IFS= read -r rate_limits
         printf '%s\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":25}}}}'
@@ -240,6 +291,7 @@ final class CodexAppServerClientTests: XCTestCase {
     func testTimeoutProducesSanitizedConnectionFailureDiagnostic() async {
         let script = #"""
         IFS= read -r initialize
+        printf '%s\n' '{"id":1,"result":{"userAgent":"fixture/1.2.3"}}'
         IFS= read -r initialized
         IFS= read -r rate_limits
         exec /bin/sleep 5
@@ -263,6 +315,7 @@ final class CodexAppServerClientTests: XCTestCase {
         let script = #"""
         test "$PWD" = / || exit 1
         IFS= read -r initialize
+        printf '%s\n' '{"id":1,"result":{"userAgent":"fixture/1.2.3"}}'
         IFS= read -r initialized
         IFS= read -r rate_limits
         printf '%s\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":25}}}}'
@@ -282,9 +335,9 @@ final class CodexAppServerClientTests: XCTestCase {
     func testDecodesMissingOptionalFieldsAsUnavailable() async throws {
         let script = #"""
         IFS= read -r initialize
+        printf '%s\n' '{"id":1,"result":{"userAgent":"fixture/1.2.3"}}'
         IFS= read -r initialized
         IFS= read -r rate_limits
-        printf '%s\n' '{"id":1,"result":{}}'
         printf '%s\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":20}}}}'
         """#
         let client = CodexAppServerClient(
@@ -305,6 +358,7 @@ final class CodexAppServerClientTests: XCTestCase {
     func testTerminatesProcessAtTimeout() async {
         let script = #"""
         IFS= read -r initialize
+        printf '%s\n' '{"id":1,"result":{"userAgent":"fixture/1.2.3"}}'
         IFS= read -r initialized
         IFS= read -r rate_limits
         exec /bin/sleep 5
@@ -326,6 +380,7 @@ final class CodexAppServerClientTests: XCTestCase {
     func testCancellationStopsWaitingForProcessOutput() async {
         let script = #"""
         IFS= read -r initialize
+        printf '%s\n' '{"id":1,"result":{"userAgent":"fixture/1.2.3"}}'
         IFS= read -r initialized
         IFS= read -r rate_limits
         exec /bin/sleep 5
@@ -355,6 +410,7 @@ final class CodexAppServerClientTests: XCTestCase {
     func testRejectsOversizedOutput() async {
         let script = #"""
         IFS= read -r initialize
+        printf '%s\n' '{"id":1,"result":{"userAgent":"fixture/1.2.3"}}'
         IFS= read -r initialized
         IFS= read -r rate_limits
         printf '%0200d\n' 0
@@ -377,6 +433,7 @@ final class CodexAppServerClientTests: XCTestCase {
     func testRejectsMalformedResponse() async {
         let script = #"""
         IFS= read -r initialize
+        printf '%s\n' '{"id":1,"result":{"userAgent":"fixture/1.2.3"}}'
         IFS= read -r initialized
         IFS= read -r rate_limits
         printf '%s\n' 'not-json'

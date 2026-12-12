@@ -58,6 +58,7 @@ while True:
                 initialized += 1
                 assert message["id"] == 1
                 assert active is None
+                print(json.dumps({"id": 1, "result": {"userAgent": "fixture/1.2.3"}}), flush=True)
             elif message["method"] == "initialized":
                 assert initialized == 1
             else:
