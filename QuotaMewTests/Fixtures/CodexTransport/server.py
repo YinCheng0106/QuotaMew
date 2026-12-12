@@ -5,11 +5,6 @@ import selectors
 import signal
 import sys
 
-def phase(value):
-    with open(sys.argv[2] + ".phase", "wb") as marker:
-        marker.write(bytes([value]))
-
-phase(1)
 control = os.open(sys.argv[1], os.O_RDWR)
 events = os.open(sys.argv[2], os.O_RDWR)
 selector = selectors.DefaultSelector()
@@ -18,7 +13,6 @@ selector.register(control, selectors.EVENT_READ)
 buffers = {sys.stdin.fileno(): b"", control: b""}
 active = None
 initialized = 0
-phase(2)
 
 while True:
     for key, _ in selector.select():
@@ -64,7 +58,6 @@ while True:
                 initialized += 1
                 assert message["id"] == 1
                 assert active is None
-                phase(3)
                 print(json.dumps({"id": 1, "result": {"userAgent": "fixture/1.2.3"}}), flush=True)
             elif message["method"] == "initialized":
                 assert initialized == 1
@@ -72,5 +65,4 @@ while True:
                 assert "params" not in message
                 event = dict(message, pid=os.getpid(), overlap=active is not None, initialized=initialized)
                 os.write(events, (json.dumps(event) + "\n").encode())
-                phase(4)
                 active = message

@@ -23,11 +23,10 @@ def failure_lines(summary):
             continue
         error = re.fullmatch(
             r'failed: caught error: "(fixtureRuntimeMissing|fixtureScriptMissing|fixtureDirectory|'
-            r'fixtureLaunchFailed|fixtureNoStartup|fixtureOpeningPipes|fixtureAwaitingInit|'
-            r'fixtureAwaitingRPC|fixtureEventWritten|deadline|pipe|noRequest)"', item.get("failureText", ""))
-        probe = re.fullmatch(r'failed: caught error: "(startup(?: (?:launch|timeout|io|(?:exit|signal)[0-9]{1,3}c[0-9]{1,2})){1,6})"',
-                             item.get("failureText", ""))
-        lines.append(name + " " + (error[1] if error else probe[1] if probe else "unclassified"))
+            r'fixtureLaunchFailed|fixtureDisconnected|fixtureNotStarted|fixtureEventTimeout|'
+            r'deadline|pipe|noRequest)"', item.get("failureText", ""))
+        category = "assertion" if item.get("failureText", "").startswith("XCTAssert") else "unclassified"
+        lines.append(name + " " + (error[1] if error else category))
     return lines
 
 
@@ -66,8 +65,13 @@ if __name__ == "__main__":
     try:
         maximum = 16 * 1024 * 1024
         data = sys.stdin.buffer.read(maximum + 1)
-        if sys.argv[1:] == ["--failures"] and len(data) <= maximum:
-            for line in failure_lines(json.loads(data)):
+        if sys.argv[1:] == ["--failures"]:
+            if len(data) > maximum:
+                raise ValueError
+            lines = failure_lines(json.loads(data))
+            if not lines:
+                sys.exit("No safe test identifiers available.")
+            for line in lines:
                 print("Failed:", line)
             sys.exit(0)
         if len(sys.argv) != 2:

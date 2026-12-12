@@ -14,6 +14,11 @@ for flag in QUOTAPULSE_RUN_LIVE_CODEX_TEST QUOTAPULSE_RUN_LIVE_NOTIFICATION_TEST
     QUOTAMEW_RUN_ACTIVITY_RESOURCE_TEST QUOTAMEW_M4_RENDER_DIR QUOTAMEW_SURFACE_RENDER_DIR; do
     unset "$flag" "TEST_RUNNER_$flag"
 done
+# The XCTest host launches /usr/bin/python3 through Apple's tool selector.
+# Forward the same developer directory used by xcodebuild to its subprocesses.
+if [[ -n "${DEVELOPER_DIR:-}" ]]; then
+    export TEST_RUNNER_DEVELOPER_DIR="$DEVELOPER_DIR"
+fi
 
 build() {
     local configuration="$1" derived="$2"
@@ -31,20 +36,13 @@ if [[ $# == 0 ]]; then
     release="$root/release"
     results="$root/tests.xcresult"
     build Debug "$debug" clean build
-    if build Debug "$debug" test -resultBundlePath "$results" >/dev/null 2>&1; then
-        :
-    else
+    build Debug "$debug" test -resultBundlePath "$results" >/dev/null 2>&1 || {
         status=$?
         echo "XCTest failed (xcodebuild $status). Bounded failure summary:" >&2
         xcrun xcresulttool get test-results summary --path "$results" 2>/dev/null |
             python3 -B script/verify_results.py --failures >&2 || echo "Summary unavailable." >&2
-        if (cd / && /usr/bin/python3 -c 'import json, selectors, signal') >/dev/null 2>&1; then
-            echo "Fixture runtime imports succeeded outside XCTest." >&2
-        else
-            echo "Fixture runtime imports failed outside XCTest (status $?)." >&2
-        fi
         exit "$status"
-    fi
+    }
     build Release "$release" clean build
 elif [[ $# == 4 && $1 == --check-existing ]]; then
     echo "Rechecking existing products and results. Source revision is not attested."

@@ -158,10 +158,6 @@ final class CodexMultiMethodTransportTests: XCTestCase {
             XCTAssertFalse(first.overlap || second.overlap || third.overlap)
             await server.close()
             XCTAssertTrue(isReaped(first.pid))
-        } catch FixtureError.fixtureNoStartup {
-            let probe = await server.startupProbe()
-            await server.close()
-            throw probe
         } catch { await server.close(); throw error }
     }
 
@@ -644,7 +640,7 @@ final class CodexMultiMethodTransportTests: XCTestCase {
             do {
                 let first = try await server.quota()
                 try server.send(action: "idle-stubborn")
-                await gate.waitForEntry()
+                try await gate.waitForEntry()
                 await gate.release()
                 if shutdown {
                     await server.client.shutdown()
@@ -667,7 +663,7 @@ final class CodexMultiMethodTransportTests: XCTestCase {
             let failed = Task { try await server.client.readAccountUsageTransport() }
             let old = try await server.nextRequest()
             try server.send(action: "eof")
-            await gate.waitForEntry()
+            try await gate.waitForEntry()
             let retry = Task { try await server.client.readRateLimits() }
             try await waitForQueue(server.client, active: 1, quota: 1, activity: 0)
             await gate.release()
@@ -840,26 +836,26 @@ private func assertCancelled<Value: Sendable>(_ task: Task<Value, Error>,
 private enum FixtureError: Error {
     case deadline, pipe, noRequest
     case fixtureRuntimeMissing, fixtureScriptMissing, fixtureDirectory, fixtureLaunchFailed
-    case fixtureNoStartup, fixtureOpeningPipes, fixtureAwaitingInit, fixtureAwaitingRPC, fixtureEventWritten
+    case fixtureDisconnected, fixtureNotStarted, fixtureEventTimeout
 }
 
 private actor ContinuityInvalidationGate {
     private var entered = false
     private var released = false
     private var blocked: CheckedContinuation<Void, Never>?
-    private var entryWaiters: [CheckedContinuation<Void, Never>] = []
 
     func block() async {
         guard !released else { return }
         entered = true
-        entryWaiters.forEach { $0.resume() }
-        entryWaiters.removeAll()
         await withCheckedContinuation { blocked = $0 }
     }
 
-    func waitForEntry() async {
-        if entered { return }
-        await withCheckedContinuation { entryWaiters.append($0) }
+    func waitForEntry() async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while !entered {
+            guard ContinuousClock.now < deadline else { throw FixtureError.deadline }
+            try await Task.sleep(for: .milliseconds(5))
+        }
     }
 
     func release() {
@@ -886,58 +882,6 @@ private func isReaped(_ pid: pid_t) -> Bool {
 }
 
 private final class ScriptedCodexServer: @unchecked Sendable {
-    struct StartupProbe: Error, CustomStringConvertible {
-        let description: String
-    }
-
-    // Failure-only control: run the same synthetic script with EOF, varying
-    // one launcher input at a time. No subprocess text leaves this function.
-    func startupProbe() async -> StartupProbe {
-        let developer = "/Applications/Xcode_27.2.app/Contents/Developer"
-        let environment = ProcessInfo.processInfo.environment
-        var results: [String] = []
-        for mode in ["original", "isolated", "developer", "clean", "direct", "imports"] {
-            let process = Process()
-            let input = Pipe(), errors = Pipe()
-            process.executableURL = URL(fileURLWithPath: mode == "direct" ? developer + "/usr/bin/python3" : "/usr/bin/python3")
-            process.currentDirectoryURL = URL(fileURLWithPath: "/", isDirectory: true)
-            process.arguments = mode == "imports" ? ["-c", "import json, os, selectors, signal, sys"] :
-                (mode == "isolated" ? ["-I"] : []) + ["-u", Self.fixtures.appending(path: "server.py").path,
-                    directory.appending(path: "control").path, directory.appending(path: "events").path]
-            if mode == "developer" { process.environment = environment.merging(["DEVELOPER_DIR": developer]) { _, new in new } }
-            if mode == "clean" { process.environment = ["PATH": "/usr/bin:/bin"] }
-            process.standardInput = input
-            process.standardOutput = FileHandle.nullDevice
-            process.standardError = errors
-            defer {
-                try? input.fileHandleForWriting.close()
-                try? errors.fileHandleForReading.close()
-            }
-            do { try process.run() } catch { results.append("launch"); continue }
-            try? input.fileHandleForWriting.close()
-            let deadline = ContinuousClock.now.advanced(by: .seconds(3))
-            while process.isRunning && ContinuousClock.now < deadline {
-                try? await Task.sleep(for: .milliseconds(20))
-            }
-            if process.isRunning {
-                _ = kill(process.processIdentifier, SIGKILL)
-                results.append("timeout")
-                break
-            }
-            let fd = errors.fileHandleForReading.fileDescriptor
-            guard fcntl(fd, F_SETFL, O_NONBLOCK) == 0 else { results.append("io"); break }
-            var bytes = [UInt8](repeating: 0, count: 4096)
-            let length = read(fd, &bytes, bytes.count)
-            let message = String(decoding: bytes.prefix(max(length, 0)), as: UTF8.self)
-            let patterns = ["invalid active developer path", "unable to find utility", "xcrun:", "xcode-select:",
-                            "Operation not permitted", "Permission denied", "No such file", "can't open file",
-                            "ModuleNotFoundError", "ImportError", "Fatal Python error", "dyld", "Traceback", "Error"]
-            let category = patterns.firstIndex(where: { message.contains($0) }) ?? (length > 0 ? 98 : 99)
-            results.append((process.terminationReason == .exit ? "exit" : "signal") + "\(process.terminationStatus)c\(category)")
-        }
-        return StartupProbe(description: "startup " + results.joined(separator: " "))
-    }
-
     struct Request: Decodable, Sendable {
         let method: String
         let id: Int
@@ -966,14 +910,12 @@ private final class ScriptedCodexServer: @unchecked Sendable {
         catch { throw FixtureError.fixtureDirectory }
         let controlURL = directory.appending(path: "control")
         let eventsURL = directory.appending(path: "events")
-        let controlFD: Int32
-        let eventsFD: Int32
         guard mkfifo(controlURL.path, 0o600) == 0, mkfifo(eventsURL.path, 0o600) == 0 else {
             try? FileManager.default.removeItem(at: directory)
             throw FixtureError.pipe
         }
-        controlFD = open(controlURL.path, O_RDWR)
-        eventsFD = open(eventsURL.path, O_RDWR | O_NONBLOCK)
+        let controlFD = open(controlURL.path, O_RDWR)
+        let eventsFD = open(eventsURL.path, O_RDWR | O_NONBLOCK)
         guard controlFD >= 0, eventsFD >= 0 else {
             if controlFD >= 0 { Darwin.close(controlFD) }
             if eventsFD >= 0 { Darwin.close(eventsFD) }
@@ -1000,17 +942,13 @@ private final class ScriptedCodexServer: @unchecked Sendable {
                 for try await request in requests { return request }
                 throw FixtureError.noRequest
             }
-            group.addTask { [client, directory] in
+            group.addTask { [client] in
                 try await Task.sleep(for: .seconds(6))
-                if await client.runtimeDiagnostic().appServerState == .launchFailed {
-                    throw FixtureError.fixtureLaunchFailed
-                }
-                switch try? Data(contentsOf: directory.appending(path: "events.phase")).first {
-                case 1: throw FixtureError.fixtureOpeningPipes
-                case 2: throw FixtureError.fixtureAwaitingInit
-                case 3: throw FixtureError.fixtureAwaitingRPC
-                case 4: throw FixtureError.fixtureEventWritten
-                default: throw FixtureError.fixtureNoStartup
+                switch await client.runtimeDiagnostic().appServerState {
+                case .launchFailed: throw FixtureError.fixtureLaunchFailed
+                case .disconnected: throw FixtureError.fixtureDisconnected
+                case .notStarted: throw FixtureError.fixtureNotStarted
+                default: throw FixtureError.fixtureEventTimeout
                 }
             }
             return try await group.next()!

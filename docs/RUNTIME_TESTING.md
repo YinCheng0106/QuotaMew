@@ -534,6 +534,7 @@ run_tests build-for-testing
 在工作樹根目錄執行 `bash scripts/verify-local.sh`。需要完整 Xcode（含 xcresulttool 與 -enumerate-tests）、macOS、Python 3.9+。若既有網站工作區及 Bun 可用，另設 `QUOTAMEW_WEBSITE_REPO` 為絕對路徑才會執行網站契約交叉測試，否則該項明確跳過。
 
 - 獨立暫存 DerivedData，依序清理建置 Debug、執行非平行 Debug 測試、清理建置 Release。僅使用 ad hoc。結束移除這次的暫存區。自動移除測試和畫面輸出的 opt-in 環境旗標，不要求登入、設定通知或安裝 bridge。
+- 指定 `DEVELOPER_DIR` 時，腳本會透過 `TEST_RUNNER_DEVELOPER_DIR` 將同一個 Xcode 選擇傳給 XCTest，讓合成伺服器的 `/usr/bin/python3` 能找到工具鏈。測試失敗時，清理前最多列出 32 個測試識別碼和受限分類，保留 xcodebuild 結束碼。需要更細的診斷時，在本機用獨立的 `-resultBundlePath` 重跑指定案例，不上傳整份 xcresult。
 - 比對 Xcode 實際列舉的測試名稱與 xcresult，檢查重複、失敗、未執行與 7 個既定 opt-in 跳過，另檢查兩份產品、helper 及發行工具測試。此檢查不替代跨機、真實服務、下載、公證或人工輔助使用驗收。
 - 現有產物可使用 `bash scripts/verify-local.sh --check-existing <Debug DerivedData> <Release DerivedData> <完整 xcresult>`。它會重新列舉測試，不會從舊產物證明來源 commit，必須自行確認建置來源一致。僅指定小範圍測試的結果預期失敗。
 - 單獨需要畫面證據時，對非平行 Debug 測試指定 `TEST_RUNNER_QUOTAMEW_M4_RENDER_DIR` 與 `TEST_RUNNER_QUOTAMEW_SURFACE_RENDER_DIR` 的私人空目錄。只使用合成來源，分別輸出 160 張 Claude 元件、12 張原生內容區。不要將畫面或原始測試紀錄推到公開倉庫。
