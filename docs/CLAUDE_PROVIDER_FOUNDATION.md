@@ -1,5 +1,7 @@
 # Claude Provider Foundation
 
+> 本頁前段為 2026-10-05 的歷史研究。M0、M1、M2A、M3、M4 已以合成資料驗證。M2B、實際設定與 Claude 通知仍未開放。現況見[候選整合報告](BETA_2_INTEGRATION_REPORT.md)。
+
 研究日期：2026-10-05（Asia/Taipei）。本文件是截至此日的來源稽核與後續實作決策，不是 live provider 完成證明。
 
 第 1–17 節保留原研究階段證據；同日後續 M0／M1 實作、行為修正與驗證另記於第 18 節。**M0 COMPLETE；M1 COMPLETE；M2 NOT STARTED**。這不提升 Claude 的 Experimental / Unverified 支援狀態。
@@ -14,7 +16,7 @@
 
 | 項目 | 本輪確認 |
 | --- | --- |
-| Repository | `/Users/yincheng/development/quotaPulse` |
+| Repository | `YinCheng0106/QuotaMew` |
 | 起始 branch／worktree | `main`；tracked／untracked 工作樹乾淨 |
 | 遠端一致性 | `git fetch origin main` 後，local main = origin/main |
 | 實際 main SHA | `924df240b0311bb82c261692beae18204d8b94f7` |
