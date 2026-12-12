@@ -552,6 +552,27 @@ final class ClaudePassiveBridgeTests: XCTestCase {
             allowManagedHooksOnly: false, disableAllHooksOutsideManaged: true).userSettingsEditability, .managed)
     }
 
+    func testBundledHelperCannotReplaceItsCommandOrAnUnrelatedFile() throws {
+        let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/ClaudeQuotaBridge")
+        let snapshot = try location()
+        try FileManager.default.createDirectory(at: snapshot.deletingLastPathComponent(),
+            withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let bytes = Data("printf CONFIDENTIAL".utf8)
+        for file in [snapshot, snapshot.deletingLastPathComponent().appendingPathComponent("settings.json")] {
+            try bytes.write(to: file)
+            XCTAssertEqual(chmod(file.path, 0o600), 0)
+            let target = ["--snapshot-file", file.path]
+            let command = ["--downstream-file", file.path]
+            for arguments in [target + command, command + target] {
+                var output = Data()
+                XCTAssertEqual(ClaudeBridgeComposition.render(valid,
+                    command: .init(executable: helper, arguments: arguments)) { output.append($0) }, .exited(64))
+                XCTAssertTrue(output.isEmpty)
+                XCTAssertEqual(try Data(contentsOf: file), bytes)
+            }
+        }
+    }
+
     func testBundledHelperSyntheticNoDownstreamAndComposition() async throws {
         let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/ClaudeQuotaBridge")
         XCTAssertTrue(FileManager.default.isExecutableFile(atPath: helper.path))

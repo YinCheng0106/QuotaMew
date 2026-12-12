@@ -24,11 +24,14 @@ struct ClaudeSnapshotGeneration: Equatable, Sendable {
 struct ClaudeSnapshotWriter: Sendable {
     enum Phase: Sendable { case temporaryCreated, written, beforeReplace }
     let fileURL: URL
+    private let excludedFile: ClaudeSnapshotGeneration?
     var checkpoint: @Sendable (Phase) throws -> Void = { _ in }
 
     init(fileURL: URL = ClaudeSnapshotReader.defaultSnapshotURL(),
+         excluding excludedFile: ClaudeSnapshotGeneration? = nil,
          checkpoint: @escaping @Sendable (Phase) throws -> Void = { _ in }) {
         self.fileURL = fileURL
+        self.excludedFile = excludedFile
         self.checkpoint = checkpoint
     }
 
@@ -128,6 +131,9 @@ struct ClaudeSnapshotWriter: Sendable {
         if fstatat(directory, leaf, &metadata, AT_SYMLINK_NOFOLLOW) != 0 {
             guard errno == ENOENT else { throw ClaudeSnapshotWriteError.ioFailure }
             return
+        }
+        if let excludedFile, metadata.st_dev == excludedFile.device, metadata.st_ino == excludedFile.inode {
+            throw ClaudeSnapshotWriteError.unsafePath
         }
         guard metadata.st_mode & S_IFMT == S_IFREG, metadata.st_uid == geteuid(),
               metadata.st_mode & 0o777 == 0o600, metadata.st_nlink == 1 else {
