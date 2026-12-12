@@ -298,6 +298,14 @@ actor CodexAppServerClient: CodexRateLimitsReading, CodexRuntimeDiagnosticReadin
     #if DEBUG
     private(set) var initializedVersion: String?
 
+    // Inject EOF only into this client's own idle pipe. Never locate or signal another process.
+    func endIdleInputForTesting() throws {
+        guard activeRequest == nil, let connection = lifecycle.connection else {
+            throw CodexAppServerError.noResponse
+        }
+        try connection.endInputForTesting()
+    }
+
     // Admission synchronization for deterministic transport tests; no payload or runtime polling.
     func requestQueueCounts() -> (active: Int, quota: Int, activity: Int) {
         (activeRequest?.waiters.count ?? 0, pendingQuota?.waiters.count ?? 0,
@@ -791,6 +799,15 @@ private final class ManagedCodexConnection: @unchecked Sendable {
         data.append(0x0A)
         try write(data)
     }
+
+    #if DEBUG
+    func endInputForTesting() throws {
+        try condition.withLock {
+            guard !didRequestStop else { throw CodexAppServerError.noResponse }
+            try input.close()
+        }
+    }
+    #endif
 
     func writeRequest(_ request: CodexRequest) throws {
         expectedResponse.set(request)
