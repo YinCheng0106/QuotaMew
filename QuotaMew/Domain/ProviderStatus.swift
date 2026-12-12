@@ -31,10 +31,13 @@ struct ProviderState: Identifiable, Equatable, Sendable {
     // can be presented; a local generation never establishes account continuity.
     func currentPublication(at now: Date) -> Self {
         guard providerID == .claude else { return self }
-        guard status == .available || status == .loading || status == .stale,
-              let snapshot else { return self }
+        guard let snapshot else { return self }
+        guard status == .available, snapshot.providerID == providerID else {
+            return Self(providerID: providerID, status: status, snapshot: nil, runtimeAvailability: runtimeAvailability)
+        }
+        let age = now.timeIntervalSince(snapshot.capturedAt)
         let expired = snapshot.validity == .stale
-            || now.timeIntervalSince(snapshot.capturedAt) > 15 * 60
+            || !age.isFinite || age < -5 * 60 || age > 15 * 60
             || snapshot.windows.contains { $0.resetAt.map { $0 <= now } == true }
         guard !expired else {
             return Self(providerID: providerID, status: .stale, snapshot: nil,

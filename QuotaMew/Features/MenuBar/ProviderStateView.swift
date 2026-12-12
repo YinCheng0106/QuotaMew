@@ -73,6 +73,12 @@ struct ProviderStatePresentation: Equatable {
                 supportLabel: supportLabel,
                 showsStatusMessage: true
             )
+        case .available where hasUsage && state.snapshot?.windows.allSatisfy({
+            $0.displayUsedPercentage == nil && $0.resetAt != nil
+        }) == true:
+            self.init(kind: .available, badgeLabel: localized("Reset only"),
+                      title: localized("Only reset time is available"), detail: nil,
+                      systemImageName: "clock", supportLabel: supportLabel, showsStatusMessage: false)
         case .available where hasUsage:
             self.init(
                 kind: .available,

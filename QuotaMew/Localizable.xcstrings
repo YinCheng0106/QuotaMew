@@ -3487,6 +3487,26 @@
         }
       }
     },
+    "Only reset time is available" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅提供額度重設時間"
+          }
+        }
+      }
+    },
+    "Reset only" : {
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅重設時間"
+          }
+        }
+      }
+    },
     "Usage available" : {
       "localizations" : {
         "zh-Hant" : {

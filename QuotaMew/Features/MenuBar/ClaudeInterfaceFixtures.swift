@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Synthetic presentation-only values. Never installed into production provider assembly.
 enum ClaudeInterfaceFixture: String, CaseIterable, Identifiable {
-    case awaiting, fiveHour, sevenDay, both, stale, invalid, unsupported, unavailable, disabled
+    case awaiting, fiveHour, sevenDay, both, resetOnly, stale, invalid, unsupported, unavailable, disabled
     var id: Self { self }
 
     func state(at now: Date) -> ProviderState {
@@ -20,14 +20,14 @@ enum ClaudeInterfaceFixture: String, CaseIterable, Identifiable {
                             : self == .unsupported ? .unsupportedSchema : .sourceUnavailable))
         case .disabled:
             return .init(providerID: .claude, status: .disabled, snapshot: nil)
-        case .fiveHour, .sevenDay, .both:
-            let five = UsageWindow(id: "claude.five-hour", label: "Synthetic", usedPercentage: 42,
+        case .fiveHour, .sevenDay, .both, .resetOnly:
+            let five = UsageWindow(id: "claude.five-hour", label: "Synthetic", usedPercentage: self == .resetOnly ? nil : 42,
                                    resetAt: now.addingTimeInterval(3_600), duration: .seconds(18_000))
             let seven = UsageWindow(id: "claude.seven-day", label: "Synthetic", usedPercentage: 18,
                                     resetAt: now.addingTimeInterval(86_400), duration: .seconds(604_800))
             return .init(providerID: .claude, status: .available,
                          snapshot: .init(providerID: .claude,
-                                         windows: self == .fiveHour ? [five] : self == .sevenDay ? [seven] : [five, seven],
+                                         windows: self == .both ? [five, seven] : self == .sevenDay ? [seven] : [five],
                                          capturedAt: now, source: .init(kind: .mock, label: "Synthetic", documentationURL: nil)),
                          runtimeAvailability: .available)
         }

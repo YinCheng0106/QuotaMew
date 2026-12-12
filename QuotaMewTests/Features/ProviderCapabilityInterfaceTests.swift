@@ -31,6 +31,7 @@ final class ProviderCapabilityInterfaceTests: XCTestCase {
         let expected: [(ClaudeInterfaceFixture, String)] = [
             (.awaiting, "Awaiting quota source"), (.fiveHour, "Usage available"),
             (.sevenDay, "Usage available"), (.both, "Usage available"),
+            (.resetOnly, "Only reset time is available"),
             (.stale, "Quota data is out of date"), (.invalid, "Quota source could not be read"),
             (.unsupported, "Quota source needs an update"), (.unavailable, "Quota source unavailable"),
             (.disabled, "Provider disabled")]
@@ -44,9 +45,19 @@ final class ProviderCapabilityInterfaceTests: XCTestCase {
                 XCTAssertFalse(presentation.title.contains("sign-in"))
                 XCTAssertFalse(presentation.title.contains("failed"))
             }
-            if ![.fiveHour, .sevenDay, .both].contains(fixture) {
+            if ![.fiveHour, .sevenDay, .both, .resetOnly].contains(fixture) {
                 XCTAssertTrue(ProviderWindowsPresentation(state: state, now: now).regularWindows.isEmpty)
             }
+        }
+    }
+
+    func testClockRollbackAndNonCurrentStatesCannotPublishClaudeQuota() {
+        let fresh = ClaudeInterfaceFixture.both.state(at: now)
+        XCTAssertNotNil(fresh.currentPublication(at: now.addingTimeInterval(-300)).snapshot)
+        XCTAssertNil(fresh.currentPublication(at: now.addingTimeInterval(-301)).snapshot)
+        for status in [ProviderStatus.stale, .loading, .disabled, .failed(.refreshFailed)] {
+            let state = ProviderState(providerID: .claude, status: status, snapshot: fresh.snapshot)
+            XCTAssertNil(state.currentPublication(at: now).snapshot)
         }
     }
 
@@ -167,6 +178,9 @@ final class ProviderCapabilityInterfaceTests: XCTestCase {
         let renderDate = Date.now
         let output = ProcessInfo.processInfo.environment["QUOTAMEW_M4_RENDER_DIR"]
         if let output { try FileManager.default.createDirectory(atPath: output, withIntermediateDirectories: true) }
+        let window = NSWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
         for language in ["en", "zh-Hant-TW"] {
             for dark in [false, true] {
                 for width in [348.0, 420.0, 560.0, 760.0] {
@@ -184,9 +198,7 @@ final class ProviderCapabilityInterfaceTests: XCTestCase {
                         .background(dark ? Color.black : Color.white)
                         let host = NSHostingView(rootView: root)
                         let size = host.fittingSize
-                        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
-                            styleMask: [.borderless], backing: .buffered, defer: false)
-                        window.isReleasedWhenClosed = false
+                        window.setContentSize(size)
                         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                         window.contentView = host
                         host.setFrameSize(size)
@@ -202,7 +214,6 @@ final class ProviderCapabilityInterfaceTests: XCTestCase {
                             try png.write(to: URL(fileURLWithPath: output).appendingPathComponent("\(language)-\(dark ? "dark" : "light")-\(Int(width))-\(fixture.rawValue).png"))
                         }
                         window.contentView = nil
-                        window.close()
                     }
                 }
             }
