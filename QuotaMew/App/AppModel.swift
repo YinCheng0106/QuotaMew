@@ -183,9 +183,10 @@ final class AppModel {
 
     func compatibilityDiagnostics() async -> CompatibilityDiagnosticsSnapshot {
         let contexts = await refreshCoordinator.providerDiagnostics()
+        let date = now()
         return CompatibilityDiagnosticsSnapshot(
             environment: diagnosticEnvironment,
-            providerStates: providerStates,
+            providerStates: providerStates.map { $0.currentPublication(at: date) },
             providerContexts: contexts,
             lastRefreshAttemptAt: lastRefreshAttemptAt
         )
@@ -213,8 +214,18 @@ final class AppModel {
         #endif
     }
 
+    func systemClockDidChange() {
+        guard !isTerminating else { return }
+        let date = now()
+        let current = providerStates.map { $0.currentPublication(at: date) }
+        guard current != providerStates else { return }
+        providerStates = current
+        updateLastUpdatedAt()
+    }
+
     func systemDidWake() {
         guard !isTerminating else { return }
+        systemClockDidChange()
         isSleeping = false
         guard didStart else {
             start()
@@ -508,6 +519,9 @@ final class AppModel {
     }
 
     private func installLifecycleObservers() {
+        lifecycleObservers.observeApplication(name: .NSSystemClockDidChange) { [weak self] in
+            Task { @MainActor [weak self] in self?.systemClockDidChange() }
+        }
         lifecycleObservers.observeApplication(
             name: NSApplication.didBecomeActiveNotification
         ) { [weak self] in

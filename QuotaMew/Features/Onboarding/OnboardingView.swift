@@ -37,10 +37,8 @@ struct OnboardingView: View {
             .padding(.vertical, 16)
         }
         .frame(minWidth: 600, minHeight: 640)
-        .task {
-            await model.refreshSystemState()
-            await model.refreshDiagnostics()
-        }
+        .task { await model.refreshSystemState() }
+        .task(id: model.diagnosticStates) { await model.refreshDiagnostics() }
     }
 }
 

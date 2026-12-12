@@ -60,6 +60,28 @@ final class RefreshLifecycleTests: XCTestCase {
         XCTAssertEqual(scheduledDelay, 14 * 60, accuracy: 0.01)
     }
 
+    func testClockChangesDropStalePublicationAndDiagnosticsWithoutFetching() async {
+        for adjustment in [-301.0, 901.0] {
+            let clock = TestDateSource(Date(timeIntervalSince1970: 2_000_000_000))
+            let state = LifecycleProviderState(now: clock.current)
+            let model = makeModel(provider: LifecycleProvider(state: state, id: .claude),
+                                  sleeper: ControlledRefreshSleeper(), now: clock.current)
+            await model.refresh()
+            XCTAssertNotNil(model.lastUpdatedAt)
+            let before = await model.compatibilityDiagnostics()
+            XCTAssertEqual(before.providers.first?.usageMetadataAvailable, true)
+            clock.advance(by: adjustment)
+            let current = await model.compatibilityDiagnostics()
+            XCTAssertEqual(current.providers.first?.usageMetadataAvailable, false)
+            model.systemClockDidChange()
+            XCTAssertNil(model.providerStates.first?.snapshot)
+            XCTAssertNil(model.lastUpdatedAt)
+            let count = await state.invocationCount
+            XCTAssertEqual(count, 1)
+            model.terminate()
+        }
+    }
+
     func testManualRefreshRunsImmediately() async {
         let state = LifecycleProviderState()
         let sleeper = ControlledRefreshSleeper()

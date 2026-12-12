@@ -20,10 +20,8 @@ struct SettingsView: View {
                 .tabItem { Label("Notifications", systemImage: "bell") }
         }
         .frame(width: 500, height: 590)
-        .task {
-            await model.refreshSystemState()
-            await model.refreshDiagnostics()
-        }
+        .task { await model.refreshSystemState() }
+        .task(id: model.diagnosticStates) { await model.refreshDiagnostics() }
     }
 }
 

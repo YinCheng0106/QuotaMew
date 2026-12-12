@@ -64,8 +64,12 @@ final class SettingsModel {
         notificationAuthorizationStatus = await notificationService.authorizationStatus()
     }
 
+    var diagnosticStates: [ProviderState] { appModel.providerStates }
+
     func refreshDiagnostics() async {
-        diagnostics = await appModel.compatibilityDiagnostics()
+        let current = await appModel.compatibilityDiagnostics()
+        guard !Task.isCancelled else { return }
+        diagnostics = current
     }
 
     func copyDiagnostics() async {
