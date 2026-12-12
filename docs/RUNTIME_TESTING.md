@@ -500,3 +500,13 @@ Issue 至少包含：
 - Quit 後 child 是否仍存在。
 
 不得附上 provider raw stdout/stderr、prompt、conversation、session、source code、credential、token、完整私密路徑或未清理的 `lsof` output。若證據只有單點 RAM 上升，先補做相同條件的時間序列與 refresh/reconnect 後回落觀察，再分類為 regression。
+
+## 本機整合驗證（2026-12）
+
+在工作樹根目錄執行 `bash scripts/verify-local.sh`。需要完整 Xcode（含 xcresulttool 與 -enumerate-tests）、macOS、Python 3.9+。若既有網站工作區及 Bun 可用，另設 `QUOTAMEW_WEBSITE_REPO` 為絕對路徑才會執行網站契約交叉測試，否則該項明確跳過。
+
+- 獨立暫存 DerivedData，依序清理建置 Debug、執行非平行 Debug 測試、清理建置 Release。僅使用 ad hoc。結束移除這次的暫存區。自動移除測試和畫面輸出的 opt-in 環境旗標，不要求登入、設定通知或安裝 bridge。
+- 比對 Xcode 實際列舉的測試名稱與 xcresult，檢查重複、失敗、未執行與 7 個既定 opt-in 跳過，另檢查兩份產品、helper 及發行工具測試。此檢查不替代跨機、真實服務、下載、公證或人工輔助使用驗收。
+- 現有產物可使用 `bash scripts/verify-local.sh --check-existing <Debug DerivedData> <Release DerivedData> <完整 xcresult>`。它會重新列舉測試，不會從舊產物證明來源 commit，必須自行確認建置來源一致。僅指定小範圍測試的結果預期失敗。
+- 單獨需要畫面證據時，對非平行 Debug 測試指定 `TEST_RUNNER_QUOTAMEW_M4_RENDER_DIR` 與 `TEST_RUNNER_QUOTAMEW_SURFACE_RENDER_DIR` 的私人空目錄。只使用合成來源，分別輸出 160 張 Claude 元件、12 張原生內容區。不要將畫面或原始測試紀錄推到公開倉庫。
+- 效能另行驗證。合成 100 次重連需只指定 `CodexMultiMethodTransportTests/testBoundedSyntheticReconnectResourcesWhenExplicitlyEnabled` 和 `TEST_RUNNER_QUOTAMEW_RUN_ACTIVITY_RESOURCE_TEST=1`。Release 合成視窗流程執行 `bash scripts/profile-m5-activity.sh`。需要 Time Profiler 時加上 `"Time Profiler" <既有私人空目錄>`。只透過隔離程式寫出的 PID 就地 attach，禁止以 xctrace --launch 經 LaunchServices 依產品名稱解析。若無法附加則記錄失敗，不降低系統保護或改啟正式 App。
