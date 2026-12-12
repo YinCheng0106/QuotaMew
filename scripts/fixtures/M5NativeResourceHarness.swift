@@ -93,7 +93,11 @@ final class M5NativeResourceDelegate: NSObject, NSApplicationDelegate {
             }
         }
         guard await source.readCount == 1 else { throw Failure.acquisition }
-        autoreleasepool { controller.window?.close() }
+        autoreleasepool {
+            weakPresentations.append(WeakPresentation(window: controller.window,
+                                                      host: controller.window?.contentViewController))
+            controller.window?.close()
+        }
         await loopTurn()
         try await sampleIdle("closed_idle_cpu")
         try await sampleIdle("settled_idle_cpu")
