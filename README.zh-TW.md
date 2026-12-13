@@ -55,7 +55,7 @@ ChatGPT.app 支援依賴未文件化的封裝細節：內附 Codex runtime 的�
 
 從 [QuotaMew v0.2.0](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.2.0) 下載 `QuotaMew-v0.2.0.dmg`。穩定版包含新版 ChatGPT Desktop 的 Codex 路徑相容性修正。早期 QuotaPulse 發行檔保留原名。
 
-[預覽版 v0.3.0-beta.1](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.3.0-beta.1) 另有需主動啟用的 Codex 帳號活動視窗。可用 ⌘R 重新整理，切換帳號後請先重新整理。來源日期的時區與涵蓋範圍未完整定義，Token 用量不能換算帳單。
+[預覽版 v0.3.0-beta.2](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.3.0-beta.2) 另有需主動啟用的 Codex 帳號活動視窗。可用 ⌘R 重新整理，切換帳號後請先重新整理。來源日期的時區與涵蓋範圍未完整定義，Token 用量不能換算帳單。
 
 1. 下載最新的 `.dmg`。
 2. 開啟磁碟映像檔。
@@ -165,7 +165,7 @@ Dashboard、VoiceOver 與通知依視窗長度共用「**5 小時／每週**」�
 
 左鍵切換 Dashboard，右鍵開啟原生選單，可立即重新整理、開啟設定或退出。提供帳號活動的預覽版也會在這裡顯示「帳號活動…」。
 
-[beta.2 變更](docs/BETA_2_INTEGRATION_REPORT.md)已合併至 main。[尚未發布的預覽候選版](docs/V0_3_BETA_2_RELEASE_NOTES.md)包含活動洞察、可靠性修正與 Claude 實驗性基礎。此 arm64 App 使用 ad hoc 簽章檢查完整性，沒有 Developer ID 或 Apple 公證，macOS 可能阻擋首次開啟。新穩定版仍須使用 Developer ID 並完成公證。詳見[散布規則](docs/RELEASE_MANIFEST.md)與[路線圖](ROADMAP.md)。
+[已發布的 Beta.2 預覽版](docs/V0_3_BETA_2_RELEASE_NOTES.md)包含活動洞察、可靠性修正與 Claude 實驗性基礎。此 arm64 App 使用 ad hoc 簽章檢查完整性，沒有 Developer ID 或 Apple 公證，macOS 可能阻擋首次開啟。新穩定版仍須使用 Developer ID 並完成公證。詳見[散布規則](docs/RELEASE_MANIFEST.md)與[路線圖](ROADMAP.md)。
 
 ## 參與貢獻
 

@@ -2,7 +2,7 @@
 
 本路線圖以成果為導向。在平臺基準與即時 provider 整合驗證完成前，刻意不承諾日期。
 
-公開穩定版為 **v0.2.0 (5)**，預覽版 **v0.3.0-beta.1 (6)** 提供需主動啟用的 Codex 帳號活動。**v0.3.0-beta.2 (7)** 已合併，尚未發布。已驗證一個實際 Codex 環境的 Weekly 及活動查詢，5 小時與 Reserve 在該環境缺值。Claude M4 僅有離線驗證。已完成[人工操作及隔離 Debug 通知驗收](docs/BETA_2_INTEGRATION_REPORT.md)。[本次 Preview 例外](docs/RELEASE_MANIFEST.md)不適用於新穩定版。實際下載、安裝升級與正式版通知仍待驗證。下列里程碑保留原始決策。
+公開穩定版為 **v0.2.0 (5)**。**v0.3.0-beta.2 (7)** 已發布並完成[公開資產驗證](docs/RELEASE_MANIFEST.md#beta2-發布紀錄)。已驗證一個實際 Codex 環境的 Weekly 及活動查詢，5 小時與 Reserve 在該環境缺值。Claude 仍為 Experimental / Unverified，M4 僅有離線驗證。已完成[人工操作及隔離 Debug 通知驗收](docs/BETA_2_INTEGRATION_REPORT.md)。[本次 Preview 例外](docs/RELEASE_MANIFEST.md)不適用於新穩定版。下載隔離後的首次啟動、安裝與升級與正式版通知仍待驗證。下列里程碑保留原始決策。
 
 ## Milestone 0 — 規劃基準
 

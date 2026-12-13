@@ -663,7 +663,7 @@ Milestone 1 自動測試涵蓋：
 - **發布與提醒**　啟用世代在首個暫停點前擷取，過期結果不回填。睡眠期間保留待處理的更新需求。時鐘變動時重算被動資料有效期，重新安排唯一的 refresh 工作。偏好變動、啟動清理與通知逐筆加入前後都查核適用條件。為了至多一次，排程前先記錄，系統加入失敗可能略過該次提醒。已送達的通知無法撤回。Claude 重設通知持續封鎖。
 - **[Claude 事件](https://code.claude.com/docs/en/statusline)**　被動 helper 無安裝程序。只在明確呼叫時運作。命令檔與寫入目錄由目前使用者擁有，目錄 0700、檔案 0600，限制單一硬連結。命令資料不經 argv，既有 renderer 仍能讀取完整原始 stdin，因此保有原有的信任邊界。預覽與復原只操作呼叫端傳入的內容。手動指定的快照僅允許 usage-v1.json，讀取命令後比對裝置和 inode，替換前再次檢查。沒有新增帳號、工作區或逐筆事件紀錄。
 - **資料分析**　[來源契約與模擬](docs/providers/2026-12-revalidation.md)記錄可驗證週期的純函式與拒絕條件。App 不收集帳號識別，不建立額度歷史或預測；OpenCode 探針只編入測試。Activity 限目前快照，依來源曆日計算並標示缺口。不可僅靠 transport generation 識別帳號。
-- **散布**　Debug 與 Release 分開，macOS 14 起。Release 主程式與內嵌 helper 均須啟用 Hardened Runtime。無人值守更新與背景查詢均未加入。新 Stable 須有 Developer ID、Apple 公證與有效 App 票證。維護者只為 v0.3.0-beta.2 的 arm64 Preview 核准[明示例外](docs/RELEASE_MANIFEST.md)，允許以 GitHub Releases 提供未公證 DMG，仍須另行批准發布。ad hoc 僅能檢查完整性，無法驗證開發者身分。Apple Development 限開發與測試。
+- **散布**　Debug 與 Release 分開，macOS 14 起。Release 主程式與內嵌 helper 均須啟用 Hardened Runtime。無人值守更新與背景查詢均未加入。新 Stable 須有 Developer ID、Apple 公證與有效 App 票證。維護者只為 v0.3.0-beta.2 的 arm64 Preview 核准[明示例外](docs/RELEASE_MANIFEST.md)，已透過 GitHub Releases 提供未公證 DMG。ad hoc 僅能檢查完整性，無法驗證開發者身分。Apple Development 限開發與測試。
 
 ## 17. beta.2 本機整合
 

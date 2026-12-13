@@ -55,7 +55,7 @@ ChatGPT.app support relies on an undocumented packaging detail: the bundled Code
 
 Download `QuotaMew-v0.2.0.dmg` from [QuotaMew v0.2.0](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.2.0). This release supports the updated ChatGPT Desktop Codex runtime layout. Earlier QuotaPulse artifacts retain their original names.
 
-[Preview v0.3.0-beta.1](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.3.0-beta.1) also offers an opt-in Codex Account Activity window. Press ⌘R to refresh after switching accounts. The source controls date boundaries and coverage. Token activity does not establish billing.
+[Preview v0.3.0-beta.2](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.3.0-beta.2) also offers an opt-in Codex Account Activity window. Press ⌘R to refresh after switching accounts. The source controls date boundaries and coverage. Token activity does not establish billing.
 
 1. Download the latest `.dmg`.
 2. Open the disk image.
@@ -165,7 +165,7 @@ The Dashboard, VoiceOver labels and notifications use **5-hour** and **Weekly** 
 
 Left-click toggles Dashboard. Right-click opens the native menu for refresh, settings and quit. The Account Activity preview adds **Account Activity…** to this menu.
 
-The [beta.2 changes](docs/BETA_2_INTEGRATION_REPORT.md) have merged into main. The [unpublished Preview candidate](docs/V0_3_BETA_2_RELEASE_NOTES.md) includes Activity Insights, reliability fixes and the experimental Claude foundation. Its arm64 app uses ad hoc signing for integrity only, with no Developer ID or notarization. macOS may block first launch. New Stable releases still require Developer ID and notarization. See the [distribution policy](docs/RELEASE_MANIFEST.md) and [roadmap](ROADMAP.md).
+The [published Beta.2 Preview](docs/V0_3_BETA_2_RELEASE_NOTES.md) includes Activity Insights, reliability fixes and the experimental Claude foundation. Its arm64 app uses ad hoc signing for integrity only, with no Developer ID or notarization. macOS may block first launch. New Stable releases still require Developer ID and notarization. See the [distribution policy](docs/RELEASE_MANIFEST.md) and [roadmap](ROADMAP.md).
 
 ## Contributing
 
