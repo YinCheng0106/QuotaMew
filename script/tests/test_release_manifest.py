@@ -182,6 +182,9 @@ class ReleaseManifestTests(unittest.TestCase):
         developer_id = copy.deepcopy(data[0])
         developer_id["signing"] = manifest.signing_facts("developer-id", 0, 65)
         data.append(developer_id)
+        preview = self.fixture("v0.3.0-beta.2", "preview")
+        preview["signing"] = manifest.unsigned_facts()
+        data.append(preview)
         with tempfile.TemporaryDirectory() as directory:
             fixtures = Path(directory) / "synthetic.json"
             fixtures.write_text(json.dumps(data), encoding="utf-8")

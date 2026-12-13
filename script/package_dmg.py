@@ -11,17 +11,14 @@ import tempfile
 import release_manifest as release
 
 
-def validate_source(app, tag, channel, filename):
-    metadata = release.inspect_bundle(app, "Release")
-    # Provisional identity validation only. Final stapling is checked on the mounted DMG.
-    unsigned = dict(type="unsigned", codesignVerified=False, notarized=False, stapled=False)
-    data = release.candidate(tag, channel, filename, metadata, unsigned)
+def validate_source(app, tag, channel, filename, adhoc_preview=False):
+    release.check_policy(tag, channel, adhoc_preview)
+    kind = "adhoc-preview" if adhoc_preview else "developer-id"
+    metadata = release.inspect_bundle(app, "Release", kind)
+    data = release.candidate(tag, channel, filename, metadata, release.unsigned_facts())
     release.validate_progression(data)
-    evidence = release.checked(["/usr/bin/codesign", "--display", "--verbose=4", str(app)])
-    kind = "developer-id" if b"\nAuthority=Developer ID Application: " in evidence else "apple-development"
-    helper = app / "Contents/Helpers/ClaudeQuotaBridge"
-    release.require(release.signing_team(app, kind) == release.signing_team(helper, kind),
-                    "Inconsistent helper signature")
+    if not adhoc_preview:
+        release.checked(["/usr/bin/xcrun", "stapler", "validate", str(app)])
     return data["build"]
 
 
@@ -45,11 +42,12 @@ def reserve_build(dist, build, record):
         os.close(directory)
 
 
-def package(root, version):
+def package(root, version, adhoc_preview=False):
     tag = "v" + version
     channel = "preview" if "-" in version else "stable"
     filename = f"QuotaMew-{tag}.dmg"
     release.identity(tag, channel, filename)
+    release.check_policy(tag, channel, adhoc_preview)
     app = root / "release" / tag / "QuotaMew.app"
     dist = root / "dist"
     release.require(not any(p.is_symlink() for p in [dist, app.parent, app.parent.parent, app]),
@@ -57,17 +55,20 @@ def package(root, version):
     dmg = dist / filename
     checksum = dmg.with_suffix(".dmg.sha256")
     release.require(not any(os.path.lexists(p) for p in [dmg, checksum]), "Output already exists")
-    build = validate_source(app, tag, channel, filename)
+    build = validate_source(app, tag, channel, filename, adhoc_preview)
     dist.mkdir(mode=0o700, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dist, prefix=".quotamew-build-") as temporary:
         folder = Path(temporary) / "volume"
         folder.mkdir()
         copy = folder / "QuotaMew.app"
         release.checked(["/usr/bin/ditto", str(app), str(copy)])
-        release.require(validate_source(copy, tag, channel, filename) == build, "Build changed while copying")
+        release.require(validate_source(copy, tag, channel, filename, adhoc_preview) == build, "Build changed while copying")
         (folder / "Applications").symlink_to("/Applications")
         image = Path(temporary) / filename
         create_image(folder, image)
+        if adhoc_preview:
+            inspected = release.inspect_dmg(tag, channel, image, adhoc_preview=True)
+            release.require(inspected["build"] == build, "Packaged build mismatch")
         sidecar = Path(temporary) / checksum.name
         digest = release.checksum_bytes(image)
         sidecar.write_bytes(digest)
@@ -81,11 +82,12 @@ def package(root, version):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--adhoc-preview", action="store_true", help="Only for the approved non-notarized beta.2 Preview")
     parser.add_argument("version", help="SemVer without v")
     args = parser.parse_args()
     try:
-        package(Path(__file__).resolve().parents[1], args.version)
+        package(Path(__file__).resolve().parents[1], args.version, args.adhoc_preview)
         print("Image and checksum prepared. Verify the final manifest before distribution.")
         return 0
     except (release.ManifestError, OSError) as error:

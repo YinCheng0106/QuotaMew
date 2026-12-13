@@ -32,6 +32,9 @@ for (const m of candidates) {
     (d: any) => { d.bundleID = 'dev.quotapulse.development.app'; },
     (d: any) => { d.artifact.filename = 'wrong.dmg'; },
     (d: any) => { d.signing.type = 'ad-hoc'; },
+    (d: any) => { d.signing.type = 'unsigned'; d.signing.codesignVerified = true; },
+    (d: any) => { d.signing.type = 'unsigned'; d.signing.notarized = true; },
+    (d: any) => { d.signing.notarized = false; d.signing.stapled = true; },
     (d: any) => { d.signing.extra = true; },
   ]) {
     const invalid = structuredClone(m);

@@ -24,6 +24,109 @@ def candidate(tag="v0.3.0-beta.2", build=7):
 
 
 class DistributionTests(unittest.TestCase):
+    def test_preview_policy_is_scoped_and_independent_of_upgrade_opt_in(self):
+        data = candidate()
+        data["signing"] = r.unsigned_facts()
+        origin = (r.LAST_TAG, r.LAST_BUILD, "14")
+        self.assertEqual(r.upgrade_status(data, *origin, True), "distribution-gate-closed")
+        self.assertEqual(r.upgrade_status(data, *origin, False, True), "preview-disabled")
+        self.assertEqual(r.upgrade_status(data, *origin, True, True), "eligible-for-review")
+        for other in [candidate("v0.3.0"), candidate("v0.3.0-rc.1"), candidate(r.LAST_TAG, 6)]:
+            other["signing"] = r.unsigned_facts()
+            with self.assertRaises(r.ManifestError):
+                r.upgrade_status(other, *origin, True, True)
+            with self.assertRaises(r.ManifestError):
+                package_dmg.package(Path("unused"), other["version"], adhoc_preview=True)
+        for kind, status in [("apple-development", 65), ("developer-id", 0)]:
+            data["signing"] = r.signing_facts(kind, status, status)
+            self.assertEqual(r.upgrade_status(data, *origin, True, True), "distribution-gate-closed")
+
+    def test_preview_requires_positive_ad_hoc_evidence_on_both_executables(self):
+        good = (b"Signature=adhoc\nTeamIdentifier=not set\n"
+                b"CodeDirectory v=20500 size=512 flags=0x10002(adhoc,runtime) hashes=1\n")
+        with patch.object(r, "checked", return_value=b""), patch.object(r, "signing_outputs", return_value=[good]):
+            r.verify_adhoc(Path("app"))
+        for bad in [b"", good.replace(b"adhoc", b"unknown"), good.replace(b"runtime", b""),
+                    good.replace(b"not set", b"123456789A"), good + b"Authority=Apple Development: FAKE\n",
+                    good + b"Authority=Developer ID Application: FAKE\n", good.replace(b"10002", b"10000")]:
+            with patch.object(r, "checked", return_value=b""), patch.object(r, "signing_outputs", return_value=[good, bad]), \
+                 self.assertRaises(r.ManifestError):
+                r.verify_adhoc(Path("helper"))
+        with patch.object(r, "checked", side_effect=r.ManifestError("debug entitlement")), self.assertRaises(r.ManifestError):
+            r.verify_adhoc(Path("helper"))
+
+    def test_preview_image_requires_strict_pair_and_absent_tickets(self):
+        from contextlib import nullcontext
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "volume"
+            root.mkdir()
+            dmg = root.parent / "QuotaMew-v0.3.0-beta.2.dmg"
+            dmg.write_bytes(b"image")
+            app = root / "QuotaMew.app"
+            app.mkdir()
+            (root / "Applications").symlink_to("/Applications")
+            args = ("v0.3.0-beta.2", "preview", dmg)
+            with patch.object(r, "mounted_dmg", return_value=nullcontext(root)), \
+                 patch.object(r, "check_preview_payload"), \
+                 patch.object(r, "bundle_metadata", return_value=metadata()), \
+                 patch.object(r, "binary_architectures", return_value={b"arm64"}), \
+                 patch.object(r, "signing_identifier"), patch.object(r, "checked", return_value=b""), \
+                 patch.object(r, "verify_adhoc") as verify, patch.object(r, "run_tool") as tool:
+                with self.assertRaisesRegex(r.ManifestError, "Missing signing authority"):
+                    r.inspect_dmg(*args)
+                with patch.object(r, "inspect_signing", return_value=r.signing_facts("apple-development", 65, 65)), \
+                     self.assertRaisesRegex(r.ManifestError, "Developer ID required"):
+                    r.inspect_dmg(*args)
+                with patch.object(r, "binary_architectures", return_value={b"x86_64"}), \
+                     self.assertRaisesRegex(r.ManifestError, "arm64"):
+                    r.inspect_dmg(*args, adhoc_preview=True)
+                tool.side_effect = [(65, b""), (65, b"")]
+                data = r.inspect_dmg(*args, adhoc_preview=True)
+                self.assertEqual(data["signing"], dict(type="unsigned", codesignVerified=False, notarized=False, stapled=False))
+                self.assertEqual([call.args[0] for call in verify.call_args_list], [app, app / "Contents/Helpers/ClaudeQuotaBridge"])
+                for statuses in [(0, 65), (65, 0), (1, 65), (65, 69)]:
+                    tool.side_effect = [(s, b"") for s in statuses]
+                    with self.assertRaises(r.ManifestError):
+                        r.inspect_dmg(*args, adhoc_preview=True)
+                verify.side_effect = [None, r.ManifestError("invalid helper")]
+                with self.assertRaisesRegex(r.ManifestError, "invalid helper"):
+                    r.inspect_dmg(*args, adhoc_preview=True)
+
+    def test_preview_rejects_private_paths_coverage_and_extra_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory) / "QuotaMew.app"
+            folder = app / "Contents/MacOS"
+            folder.mkdir(parents=True)
+            binary = folder / "QuotaMew"
+            for marker in (b"/Users/FAKE", b"__llvm_prf", b"/private/tmp/FAKE"):
+                binary.write_bytes(marker)
+                with self.assertRaisesRegex(r.ManifestError, "Private path"):
+                    r.check_preview_payload(app)
+            binary.write_bytes(b"clean")
+            with self.assertRaisesRegex(r.ManifestError, "Incomplete"):
+                r.check_preview_payload(app)
+            (folder / "usage-v1.json").write_bytes(b"{}")
+            with self.assertRaisesRegex(r.ManifestError, "Unexpected Preview file"):
+                r.check_preview_payload(app)
+
+    def test_preview_rejection_leaves_build_unreserved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch.object(package_dmg, "validate_source", return_value=7), patch.object(r, "checked"), \
+                 patch.object(package_dmg, "create_image", side_effect=lambda folder, image: image.write_bytes(b"test")), \
+                 patch.object(r, "inspect_dmg", side_effect=r.ManifestError("wrong signature")), \
+                 self.assertRaisesRegex(r.ManifestError, "wrong signature"):
+                package_dmg.package(root, "0.3.0-beta.2", adhoc_preview=True)
+            self.assertEqual(list((root / "dist").iterdir()), [])
+
+    def test_strict_packaging_requires_developer_id_and_staple(self):
+        for tag, channel in [("v0.3.0", "stable"), ("v0.3.0-beta.2", "preview")]:
+            with patch.object(r, "inspect_bundle", return_value=metadata()) as inspect, \
+                 patch.object(r, "checked", side_effect=r.ManifestError("no staple")), \
+                 self.assertRaisesRegex(r.ManifestError, "no staple"):
+                package_dmg.validate_source(Path("app"), tag, channel, f"QuotaMew-{tag}.dmg")
+            inspect.assert_called_once_with(Path("app"), "Release", "developer-id")
+
     def test_channel_upgrade_and_precedence(self):
         order = ["v0.3.0-alpha", "v0.3.0-alpha.1", "v0.3.0-alpha.x", "v0.3.0-beta.2",
                  "v0.3.0-beta.10", "v0.3.0-rc.1", "v0.3.0", "v0.10.0", "v1.0.0"]

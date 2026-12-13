@@ -48,8 +48,7 @@ schemaVersion 都拒絕。此為合成 fixture（build `42` 不代表下一版 b
 | DMG | 只有 `QuotaMew-<tag>.dmg`，取自實際輸入 basename，不重新命名 |
 | Signing | enum：`unsigned`、`apple-development`、`developer-id`；其餘三欄必須 Bool；stapled 必須 notarized；unsigned 不可 claim codesignVerified/notarized |
 
-網站 parser 可接受 unsigned 的誠實 metadata；本工具的 release gate 更嚴格，
-必須 codesign 驗證成功且為可辨識的 Apple 簽章，故 unsigned/ad-hoc 不產生 manifest。
+v1 的 `unsigned` 表示沒有可驗證的簽署身分。ad hoc 完整性檢查另記在本機驗收報告，不能把 `codesignVerified` 填成 true。未帶完整性簽章的執行檔仍拒收。
 App 工具與網站分別依 [SemVer](https://semver.org/) 驗證順序。兩者都拒絕 build metadata、前導零與錯誤通道，數字型預覽序號以數值比較。
 
 Manifest 擁有 schema、release identity、build、platform、bundle ID、filename 與
@@ -73,7 +72,7 @@ Apple 對 [CFBundleShortVersionString](https://developer.apple.com/documentation
 要求三段整數；網站的 release SemVer 因而與 bundle version 分別驗證，無語意衝突。
 Stage 1 當時保留 source `0.2.0` / build `5`。Stage 2 已採用 app core
 `0.3.0` / build `6`，完整政策與候選 gates 見
-[v0.3 beta 準備紀錄](V0_3_BETA_PREPARATION.md)。該版已於 2026-10-04 發行。目前開發版使用 build 7，沒有對應的發行檔。
+[v0.3 beta 準備紀錄](V0_3_BETA_PREPARATION.md)。該版已於 2026-10-04 發行。beta.2 選用 build 7，未發布。
 
 ## CLI 與 exact-artifact flow
 
@@ -117,7 +116,7 @@ diagnostics、Authority 個人名稱、email、帳號、憑證、主機或路徑
 
 ## Signing evidence policy
 
-共同 gate：`codesign --verify --deep --strict`，另以 `-R=anchor apple generic`
+所有候選均須通過 `codesign --verify --deep --strict`。憑證路徑另以 `-R=anchor apple generic`
 驗證 Apple trust anchor，再從有界 `codesign --display --verbose=4` 擷取 leaf
 Authority 類型。Authority 是 artifact 證據，不讀 source `CODE_SIGN_IDENTITY`，
 不持久化個人憑證名稱。`spctl` 不作本工具公證證據。
@@ -128,11 +127,33 @@ App 與 DMG 都執行 `xcrun stapler validate`。exit 0 是有效 ticket；exit 
 
 | 已驗證簽章及 ticket | 產出／失敗政策 |
 | --- | --- |
-| Apple Development，app/DMG 均無有效 ticket | `apple-development`、codesignVerified true、notarized false、stapled false；依 Apple notarization 的 Developer ID 前提與既有 development distribution policy |
+| Apple Development，app/DMG 均無有效 ticket | 僅供重驗已發布 beta.1 的 tag、build 與 digest，保留原始 `apple-development`、true、false、false。不得簽署新公開候選 |
 | Apple Development 出現有效 ticket | 證據與 distribution model 不一致，失敗 |
 | Developer ID Application，app 有有效 staple，DMG 有／無有效 ticket | `developer-id`、codesignVerified/notarized/stapled 全 true；manifest 的 signing/stapled 描述 packaged app，DMG ticket 另外驗證但不混用 |
 | Developer ID Application，app 無有效 staple（即使 DMG 有） | 無法確定 installed app 的 notarization/stapling，失敗；先取得 release verification evidence 並為 exact app staple、重新封裝及驗證，再重跑 |
-| unsigned/ad-hoc/其他 identity／codesign 失敗 | 不支援此 release gate，失敗 |
+| ad hoc | 預設拒絕。只有下述明示 Preview 例外可用 |
+| 無簽章、其他身分或完整性失敗 | 拒絕 |
+
+### 維護者決策 · 2026-12-13
+
+維護者未加入付費方案，本次不購買資格、不使用私鑰或建立憑證。僅准許 **v0.3.0-beta.2 arm64 Preview** 沿用 GitHub Releases 與下載式 DMG，須明示未公證及首次開啟的風險，仍須另行核准發布。新 Stable 與其他新候選維持 Developer ID Application、預期團隊、Hardened Runtime、時間戳記、無除錯權限、Apple 公證及有效 App staple 的要求。不能將 Preview 重新命名為 Stable。
+
+[Xcode and Apple SDKs Agreement](https://www.apple.com/legal/sla/docs/xcode.pdf) §§2.2、2.4 允許遵守條款的 macOS 軟體在商店外散布，對開發用 provisioning profile 另有限制。[Apple 憑證用途](https://developer.apple.com/help/account/certificates/certificates-overview)將 Apple Development 列為開發測試用途，未找到可據以公開簽署本 Preview 的授權。舊版本不構成授權先例。此處的 ad hoc 是 macOS 本機完整性簽章，沒有 Apple 核准或開發者身分保證，與需註冊裝置的 Ad Hoc 方案無關。
+
+App 與 helper 須同時符合 arm64、指定 ID、macOS 14.0、嚴格完整性驗證、無 get-task-allow、`Signature=adhoc`、`adhoc,runtime`、無團隊與 Authority。App 和 DMG 都檢查票證。兩者都需回報 65，配合此次無憑證且從未送公證的建置紀錄，v1 寫入 `unsigned`、false、false、false。不得僅靠 65 推斷公證狀態。安裝警告與 [Apple 逐件核准方式](https://support.apple.com/zh-tw/102445)見[雙語發行說明](V0_3_BETA_2_RELEASE_NOTES.md)。
+
+封裝與重驗均須完整輸入 `--adhoc-preview`，不接受縮寫。升級檢查還需獨立選用 `--allow-previews`。工具只判斷是否可送審。此流程在登記 build 前會先唯讀掛載重驗一次，保留後不得重跑封裝或更換位元組。
+
+建置採全新私人 DerivedData，使用 `scripts/verify-local.sh` 的 Release 指令，在同一次 `clean build` 加上 `CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO CLANG_ENABLE_CODE_COVERAGE=NO ENABLE_CODE_COVERAGE=NO GCC_GENERATE_DEBUGGING_SYMBOLS=NO DEBUG_INFORMATION_FORMAT=`。不要使用測試產物。App 僅允許九個預期檔案，每檔上限 16 MiB，檢查本機路徑與覆蓋率資料，複製前後及唯讀掛載時重驗。
+
+```sh
+# Only after checking the release ledger, building and inspecting the staged app.
+./script/create-dmg.sh 0.3.0-beta.2 --adhoc-preview
+python3 -B script/release_manifest.py --adhoc-preview --tag v0.3.0-beta.2 --channel preview \
+  --dmg dist/QuotaMew-v0.3.0-beta.2.dmg --output dist/quotamew-release-manifest.json
+python3 -B script/release_manifest.py --adhoc-preview --tag v0.3.0-beta.2 --channel preview \
+  --dmg dist/QuotaMew-v0.3.0-beta.2.dmg --verify dist/quotamew-release-manifest.json
+```
 
 不接受手動 boolean override 或不綁定 exact artifact 的 notary receipt。未來
 Developer ID unstapled 流程若需支援，必須另外定義強證據驗證，不能在 v1 猜測。
@@ -213,7 +234,7 @@ Developer ID 合成 metadata 與合成 GitHub facts；包含 malformed/unknown f
 
 ## 新候選與故障復原（2026-12）
 
-本機提案為 `v0.3.0-beta.2`，bundle core `0.3.0`、build `7`。該編號目前僅配置給開發版，未建立此次散布候選。正式封裝前仍須重新確認所有發行機的保留紀錄，衝突時停止。見[整合報告](BETA_2_INTEGRATION_REPORT.md)。
+本次 `v0.3.0-beta.2`，bundle core `0.3.0`、build `7`。封裝前核對可取得的發行紀錄，衝突時停止。見[候選紀錄](V0_3_BETA_2_CANDIDATE.md)。下列為一般流程，本次 Preview 依上節操作。
 
 本機封裝在同一個 dist 目錄以非阻塞獨佔鎖核對保留檔並建立新紀錄。已有同號或更高編號，或保留檔名異常，均拒絕建立。公開 checksum 與保留紀錄採獨立 inode。驗證簽章時保留整體 strict 驗證，另以每個 Mach-O 架構分別擷取識別碼、團隊及類別證據，Developer ID 還須逐一確認 runtime 與 timestamp。簽署或公證門檻沒有放寬。
 
