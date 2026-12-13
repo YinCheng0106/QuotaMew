@@ -624,6 +624,9 @@ private actor SettingsCountingProvider: UsageProvider {
 
     func fetchUsage() async throws -> ProviderUsageSnapshot {
         fetchCount += 1
+        // The presentation reads wall time. Keep both mock windows in the same
+        // fresh observation instead of using fixed timestamps from a future year.
+        let capture = Date.now
         return ProviderUsageSnapshot(
             providerID: id,
             windows: usedPercentage.map {
@@ -632,19 +635,19 @@ private actor SettingsCountingProvider: UsageProvider {
                         id: "five-hour",
                         label: "5-hour window",
                         usedPercentage: $0,
-                        resetAt: Date(timeIntervalSince1970: 2_000_003_600),
+                        resetAt: capture.addingTimeInterval(3_600),
                         duration: .seconds(18_000)
                     ),
                     UsageWindow(
                         id: "weekly",
                         label: "Weekly window",
                         usedPercentage: $0,
-                        resetAt: Date(timeIntervalSince1970: 2_000_003_600),
+                        resetAt: capture.addingTimeInterval(3_600),
                         duration: .seconds(604_800)
                     ),
                 ]
             } ?? [],
-            capturedAt: Date(timeIntervalSince1970: 2_000_000_000),
+            capturedAt: capture,
             source: UsageSource(kind: .mock, label: "Test", documentationURL: nil)
         )
     }

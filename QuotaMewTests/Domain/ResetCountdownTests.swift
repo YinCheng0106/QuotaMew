@@ -5,6 +5,13 @@ final class ResetCountdownTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_000_000)
     private let english = Locale(identifier: "en")
 
+    func testUnrepresentableMinuteOrSecondCountsAreUnavailable() {
+        for value in [Double.nan, .infinity, 1e100, 1e20, Double(Int64.max) * 60] {
+            XCTAssertEqual(ResetCountdown.text(until: Date(timeIntervalSince1970: value), now: now, locale: english),
+                           ResetCountdown.text(until: nil, now: now, locale: english))
+        }
+    }
+
     func testFormatsMinuteHourAndDayRanges() {
         XCTAssertEqual(
             ResetCountdown.text(until: now.addingTimeInterval(90), now: now, locale: english),

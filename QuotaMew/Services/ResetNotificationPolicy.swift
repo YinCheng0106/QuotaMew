@@ -7,6 +7,8 @@ enum ResetNotificationKind: Equatable, Sendable {
 
 struct ResetNotificationDecision: Equatable, Sendable {
     let identifier: String
+    let capturedAt: Date
+    let resetAt: Date
     let providerID: ProviderID
     let windowID: String
     let resetWindowIdentityMinute: Int64
@@ -159,7 +161,9 @@ struct ResetNotificationPolicy: Equatable, Sendable {
         var state = validState(from: originalState)
         var decisions: [ResetNotificationDecision] = []
         var evaluatedKeys: Set<NotificationDeduplicationState.Key> = []
+        state.entries.removeAll { $0.providerID.capabilities.support(for: .resetNotifications) != .supported }
         for providerState in providerStates {
+            guard providerState.providerID.capabilities.support(for: .resetNotifications) == .supported else { continue }
             guard providerState.status == .available else { continue }
             guard
                 let snapshot = providerState.snapshot,
@@ -245,6 +249,8 @@ struct ResetNotificationPolicy: Equatable, Sendable {
                             windowClass: windowClass,
                             thresholdMinutes: selectedThreshold
                         ),
+                        capturedAt: snapshot.capturedAt,
+                        resetAt: resetAt,
                         providerID: providerState.providerID,
                         windowID: window.id,
                         resetWindowIdentityMinute: entry.resetWindowIdentityMinute,
@@ -297,7 +303,17 @@ struct ResetNotificationPolicy: Equatable, Sendable {
     }
 
     private func isFresh(_ snapshot: ProviderUsageSnapshot, now: Date) -> Bool {
-        let age = now.timeIntervalSince(snapshot.capturedAt)
+        isFresh(capturedAt: snapshot.capturedAt, now: now)
+    }
+
+    func canDeliver(_ decision: ResetNotificationDecision, at date: Date) -> Bool {
+        date < decision.resetAt
+            && decision.resetAt.timeIntervalSince(date) <= TimeInterval(decision.thresholdMinutes) * 60
+            && isFresh(capturedAt: decision.capturedAt, now: date)
+    }
+
+    private func isFresh(capturedAt: Date, now: Date) -> Bool {
+        let age = now.timeIntervalSince(capturedAt)
         return age >= -maximumFutureCaptureSkew && age <= maximumSnapshotAge
     }
 
@@ -371,15 +387,7 @@ struct ResetNotificationPolicy: Equatable, Sendable {
     }
 
     private func normalizedMinute(_ date: Date) -> Int64? {
-        let minute = (date.timeIntervalSince1970 / 60).rounded()
-        guard
-            minute.isFinite,
-            minute >= Double(Int64.min),
-            minute <= Double(Int64.max)
-        else {
-            return nil
-        }
-        return Int64(minute)
+        Int64(exactly: (date.timeIntervalSince1970 / 60).rounded())
     }
 
     private func notificationIdentifier(

@@ -4,6 +4,7 @@ struct ProviderDiagnosticsView: View {
     @Environment(\.locale) private var locale
 
     let diagnostics: ProviderDiagnosticSnapshot
+    var state: ProviderState? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -12,6 +13,12 @@ struct ProviderDiagnosticsView: View {
 
             LabeledContent("Enabled", value: yesNo(diagnostics.isEnabled))
             LabeledContent("Availability", value: availability())
+            if let state, state.providerID.capabilities.support(for: .quota) == .conditional {
+                if let support = ProviderInterfacePresentation(providerID: state.providerID).supportLabel(locale: locale) {
+                    Text(support).foregroundStyle(.secondary)
+                }
+                LabeledContent("Quota", value: ProviderStatePresentation(state: state, locale: locale).title)
+            }
 
             if let hostApplication = diagnostics.hostApplication {
                 LabeledContent("Host app") {

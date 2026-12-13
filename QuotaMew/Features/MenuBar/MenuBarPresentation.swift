@@ -49,6 +49,7 @@ struct MenuBarPresentation: Equatable, Sendable {
         mode: UsagePresentationMode,
         now: Date = .now
     ) {
+        let providerStates = providerStates.map { $0.currentPublication(at: now) }
         self.persistedPinnedProviderRawValue = persistedPinnedProviderRawValue
         persistedPinnedProvider = persistedPinnedProviderRawValue.flatMap(ProviderID.init(rawValue:))
         self.displayStyle = displayStyle
@@ -180,7 +181,8 @@ struct MenuBarPresentation: Equatable, Sendable {
     }
 
     private static func canUseSnapshot(_ state: ProviderState) -> Bool {
-        switch state.status {
+        guard state.providerID.capabilities.offers(.quota) else { return false }
+        return switch state.status {
         case .disabled, .notConfigured, .notInstalled, .unsupportedAuthentication:
             false
         case .loading, .available, .stale, .failed:
@@ -192,7 +194,8 @@ struct MenuBarPresentation: Equatable, Sendable {
         for selection: MenuBarQuotaSelection,
         in state: ProviderState
     ) -> UsageWindow? {
-        state.snapshot?.windows
+        guard selection != .lunaReserve || state.providerID.capabilities.offers(.reserveBucket) else { return nil }
+        return state.snapshot?.windows
             .filter { window in
                 window.displayUsedPercentage != nil
                     && UsageWindowPresentation(
@@ -200,6 +203,10 @@ struct MenuBarPresentation: Equatable, Sendable {
                         window: window
                     ).menuBarQuotaSelection == selection
             }
-            .min { $0.id < $1.id }
+            .min { lhs, rhs in
+                let left = UsageWindowPresentation(providerID: state.providerID, window: lhs).isRegularCodex
+                let right = UsageWindowPresentation(providerID: state.providerID, window: rhs).isRegularCodex
+                return left == right ? lhs.id < rhs.id : left
+            }
     }
 }

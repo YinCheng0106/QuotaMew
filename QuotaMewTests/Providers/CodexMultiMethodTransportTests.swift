@@ -11,6 +11,7 @@ final class CodexMultiMethodTransportTests: XCTestCase {
         let defaults = UserDefaults(suiteName: name)!
         defer { defaults.removePersistentDomain(forName: name) }
         let settings = SettingsStore(defaults: defaults)
+        settings.setProvider(.claude, enabled: false)
         settings.setCodexAccountActivityEnabled(true)
         let runtime = AppDependencies.makeRuntime(settingsStore: settings, codexClient: server.client)
         do {
@@ -631,6 +632,28 @@ final class CodexMultiMethodTransportTests: XCTestCase {
         }
     }
 
+    func testIdleFailureWaitsForStubbornChildBeforeReplacementOrShutdown() async throws {
+        for shutdown in [true, false] {
+            let server = try ScriptedCodexServer()
+            let gate = ContinuityInvalidationGate()
+            server.client.setActivityInvalidationHandler { await gate.block() }
+            do {
+                let first = try await server.quota()
+                try server.send(action: "idle-stubborn")
+                try await gate.waitForEntry()
+                await gate.release()
+                if shutdown {
+                    await server.client.shutdown()
+                } else {
+                    let next = try await server.quota()
+                    XCTAssertNotEqual(first.pid, next.pid)
+                }
+                XCTAssertTrue(isReaped(first.pid))
+                await server.close()
+            } catch { await gate.release(); await server.close(); throw error }
+        }
+    }
+
     func testReconnectWaitsForContinuityClearingBeforeReplacementRPC() async throws {
         let server = try ScriptedCodexServer()
         let gate = ContinuityInvalidationGate()
@@ -640,7 +663,7 @@ final class CodexMultiMethodTransportTests: XCTestCase {
             let failed = Task { try await server.client.readAccountUsageTransport() }
             let old = try await server.nextRequest()
             try server.send(action: "eof")
-            await gate.waitForEntry()
+            try await gate.waitForEntry()
             let retry = Task { try await server.client.readRateLimits() }
             try await waitForQueue(server.client, active: 1, quota: 1, activity: 0)
             await gate.release()
@@ -810,25 +833,29 @@ private func assertCancelled<Value: Sendable>(_ task: Task<Value, Error>,
     catch { XCTFail("Expected cancellation, received sanitized type \(type(of: error))", file: file, line: line) }
 }
 
-private enum FixtureError: Error { case deadline, pipe, noRequest }
+private enum FixtureError: Error {
+    case deadline, pipe, noRequest
+    case fixtureRuntimeMissing, fixtureScriptMissing, fixtureDirectory, fixtureLaunchFailed
+    case fixtureDisconnected, fixtureNotStarted, fixtureEventTimeout
+}
 
 private actor ContinuityInvalidationGate {
     private var entered = false
     private var released = false
     private var blocked: CheckedContinuation<Void, Never>?
-    private var entryWaiters: [CheckedContinuation<Void, Never>] = []
 
     func block() async {
         guard !released else { return }
         entered = true
-        entryWaiters.forEach { $0.resume() }
-        entryWaiters.removeAll()
         await withCheckedContinuation { blocked = $0 }
     }
 
-    func waitForEntry() async {
-        if entered { return }
-        await withCheckedContinuation { entryWaiters.append($0) }
+    func waitForEntry() async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while !entered {
+            guard ContinuousClock.now < deadline else { throw FixtureError.deadline }
+            try await Task.sleep(for: .milliseconds(5))
+        }
     }
 
     func release() {
@@ -874,22 +901,36 @@ private final class ScriptedCodexServer: @unchecked Sendable {
     }
 
     init(activityTimeout: Duration = .seconds(2), maximumResponseBytes: Int = 4096) throws {
+        let runtime = URL(fileURLWithPath: "/usr/bin/python3")
+        let script = Self.fixtures.appending(path: "server.py")
+        guard FileManager.default.isExecutableFile(atPath: runtime.path) else { throw FixtureError.fixtureRuntimeMissing }
+        guard FileManager.default.isReadableFile(atPath: script.path) else { throw FixtureError.fixtureScriptMissing }
         directory = FileManager.default.temporaryDirectory.appending(path: "CodexM0-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        do { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
+        catch { throw FixtureError.fixtureDirectory }
         let controlURL = directory.appending(path: "control")
         let eventsURL = directory.appending(path: "events")
         guard mkfifo(controlURL.path, 0o600) == 0, mkfifo(eventsURL.path, 0o600) == 0 else {
+            try? FileManager.default.removeItem(at: directory)
             throw FixtureError.pipe
         }
-        control = FileHandle(fileDescriptor: open(controlURL.path, O_RDWR), closeOnDealloc: true)
+        let controlFD = open(controlURL.path, O_RDWR)
+        let eventsFD = open(eventsURL.path, O_RDWR | O_NONBLOCK)
+        guard controlFD >= 0, eventsFD >= 0 else {
+            if controlFD >= 0 { Darwin.close(controlFD) }
+            if eventsFD >= 0 { Darwin.close(eventsFD) }
+            try? FileManager.default.removeItem(at: directory)
+            throw FixtureError.pipe
+        }
+        control = FileHandle(fileDescriptor: controlFD, closeOnDealloc: true)
         let channel = AsyncThrowingStream<Request, Error>.makeStream(bufferingPolicy: .bufferingOldest(128))
         requests = channel.stream
         reader = FixtureEventReader(
-            descriptor: open(eventsURL.path, O_RDWR | O_NONBLOCK), continuation: channel.continuation
+            descriptor: eventsFD, continuation: channel.continuation
         )
         client = CodexAppServerClient(
-            executableURL: URL(fileURLWithPath: "/usr/bin/python3"),
-            arguments: ["-u", Self.fixtures.appending(path: "server.py").path, controlURL.path, eventsURL.path],
+            executableURL: runtime,
+            arguments: ["-u", script.path, controlURL.path, eventsURL.path],
             timeout: .seconds(5), activityTimeout: activityTimeout, maximumResponseBytes: maximumResponseBytes
         )
     }
@@ -901,7 +942,15 @@ private final class ScriptedCodexServer: @unchecked Sendable {
                 for try await request in requests { return request }
                 throw FixtureError.noRequest
             }
-            group.addTask { try await Task.sleep(for: .seconds(6)); throw FixtureError.deadline }
+            group.addTask { [client] in
+                try await Task.sleep(for: .seconds(6))
+                switch await client.runtimeDiagnostic().appServerState {
+                case .launchFailed: throw FixtureError.fixtureLaunchFailed
+                case .disconnected: throw FixtureError.fixtureDisconnected
+                case .notStarted: throw FixtureError.fixtureNotStarted
+                default: throw FixtureError.fixtureEventTimeout
+                }
+            }
             return try await group.next()!
         }
     }

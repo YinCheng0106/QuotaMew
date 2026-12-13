@@ -6,6 +6,158 @@ import UserNotifications
 final class NotificationServiceTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 2_000_000_000)
 
+    func testClockJumpDuringFirstAddSuppressesLaterClaimsAndCleansUpPendingRequest() async {
+        await checkClockJumpDuringAdd(by: 16 * 60)
+    }
+
+    func testClockRollbackBeyondThresholdSuppressesLaterClaimsAndCleansUpPendingRequest() async {
+        await checkClockJumpDuringAdd(by: -120)
+    }
+
+    private func checkClockJumpDuringAdd(by adjustment: TimeInterval) async {
+        let clock = TestDateSource(now)
+        let center = TestUserNotificationCenter()
+        center.tracksRequestsAsPending = true
+        let store = TestNotificationStateStore()
+        let service = NotificationService(center: center, stateStore: store, currentDate: { clock.now })
+        center.beforeAdd = { clock.advance(by: adjustment) }
+        await service.evaluate([makeState(windowID: "one", resetAfter: 3600),
+                                makeState(windowID: "two", resetAfter: 3600)], now: now)
+        XCTAssertEqual(center.requests.count, 1)
+        XCTAssertTrue(center.pendingIdentifiers.isEmpty)
+        XCTAssertEqual(store.load().entries.filter { !$0.emittedThresholdMinutes.isEmpty }.count, 1)
+    }
+
+    func testReminderThatWouldFireAfterResetIsNotClaimed() async {
+        let (service, center, store) = makeService()
+        await service.evaluate([makeState(resetAfter: 0.5)], now: now)
+        XCTAssertTrue(center.requests.isEmpty)
+        XCTAssertTrue(store.load().entries.allSatisfy { $0.emittedThresholdMinutes.isEmpty })
+    }
+
+    func testLaunchDropsCurrentGenerationReminderDisabledBeforeRestart() async {
+        let name = "Restart-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let preferences = SettingsStore(defaults: defaults)
+        preferences.setReminder(windowClass: .long, minutes: 60, enabled: false)
+        let center = TestUserNotificationCenter()
+        center.tracksRequestsAsPending = true
+        let prefix = "quotapulse.reset.codex.lifecycle-0.primary.123.long."
+        center.pendingIdentifiers = [prefix + "60m", prefix + "360m", "unrelated"]
+        let service = NotificationService(center: center, stateStore: TestNotificationStateStore(),
+                                          preferences: preferences)
+        await service.evaluate([], now: now)
+        XCTAssertEqual(center.pendingIdentifiers, [prefix + "360m", "unrelated"])
+    }
+
+    func testReenableDuringLaunchLookupCannotRevivePreviousObservation() async {
+        let (service, center, store) = makeService()
+        center.blocksPendingRequestLookups = true
+        let observation = makeState(resetAfter: 3_600)
+        let task = Task { await service.evaluate([observation], now: now) }
+        await center.waitForPendingLookupCount(1)
+        service.providerEnablementDidChange(.codex, isEnabled: false)
+        service.providerEnablementDidChange(.codex, isEnabled: true)
+        center.resumePendingRequestLookups()
+        await task.value
+        await service.waitForProviderCleanupForTesting(.codex)
+        XCTAssertTrue(center.requests.isEmpty)
+        XCTAssertTrue(store.load().entries.isEmpty)
+        XCTAssertTrue(store.loadLocalResetDetectionState().entries.isEmpty)
+        await service.evaluate([observation], now: now)
+        XCTAssertEqual(center.requests.count, 1)
+    }
+
+    func testPendingAddIsRemovedWhenMasterOrThresholdTurnsOff() async {
+        for master in [true, false] {
+            let name = "NotificationRace-\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: name)!
+            defer { defaults.removePersistentDomain(forName: name) }
+            let preferences = SettingsStore(defaults: defaults)
+            let center = TestUserNotificationCenter()
+            center.tracksRequestsAsPending = true
+            let service = NotificationService(center: center, stateStore: TestNotificationStateStore(),
+                                              preferences: preferences)
+            center.beforeAdd = {
+                if master { preferences.setNotificationsEnabled(false) }
+                else { preferences.setReminder(windowClass: .long, minutes: 60, enabled: false) }
+                await service.preferencesDidChange()
+            }
+            await service.evaluate([makeState(resetAfter: 3_600)], now: now)
+            center.beforeAdd = nil
+            XCTAssertEqual(center.requests.count, 1)
+            XCTAssertTrue(center.pendingIdentifiers.isEmpty)
+        }
+    }
+
+    func testClaudeManualSnapshotNeverCreatesReminderOrCompletedResetBaseline() async {
+        let (service, center, store) = makeService()
+        await service.evaluate([makeState(providerID: .claude, resetAfter: 60, usedPercentage: 80)], now: now)
+        let next = now.addingTimeInterval(90)
+        await service.evaluate([makeState(providerID: .claude, resetAt: next.addingTimeInterval(18_000),
+            usedPercentage: 0, capturedAt: next)], now: next)
+        XCTAssertTrue(center.requests.isEmpty)
+        XCTAssertEqual(center.authorizationRequestCount, 0)
+        XCTAssertTrue(store.state.entries.isEmpty)
+        XCTAssertTrue(store.loadLocalResetDetectionState().entries.isEmpty)
+    }
+
+    func testClaudeDisableClearsPendingRequestsAndPersistedBaselineWithoutTouchingCodex() async {
+        let center = TestUserNotificationCenter()
+        let store = TestNotificationStateStore()
+        seedClaudeNotificationState(store)
+        let claude = "quotapulse.reset.claude.lifecycle-0.primary.123.long.360m"
+        let completed = "quotapulse.reset-completed.claude.lifecycle-0.primary.123"
+        let codex = "quotapulse.reset.codex.lifecycle-0.primary.123.long.360m"
+        center.pendingIdentifiers = [claude, completed, codex]
+        let service = NotificationService(center: center, stateStore: store)
+        service.providerEnablementDidChange(.claude, isEnabled: false)
+        await service.waitForProviderCleanupForTesting(.claude)
+        XCTAssertEqual(center.removedIdentifiers, [[claude, completed]])
+        XCTAssertEqual(store.load().entries.map(\.providerID), [.codex])
+        XCTAssertEqual(store.loadLocalResetDetectionState().entries.map(\.providerID), [.codex])
+        XCTAssertTrue(center.requests.isEmpty)
+    }
+
+    func testClaudeSourceInvalidationClearsPendingStateEvenAfterLaunchReconciliation() async {
+        let center = TestUserNotificationCenter()
+        let store = TestNotificationStateStore()
+        let service = NotificationService(center: center, stateStore: store)
+        await service.evaluate([], now: now)
+        seedClaudeNotificationState(store)
+        let claude = "quotapulse.reset.claude.lifecycle-0.primary.123.long.360m"
+        center.pendingIdentifiers = [claude]
+        await service.evaluate([ProviderState(providerID: .claude, status: .failed(.refreshFailed),
+            snapshot: nil, runtimeAvailability: .unavailable(.invalidData))], now: now)
+        XCTAssertEqual(center.removedIdentifiers, [[claude]])
+        XCTAssertFalse(store.load().entries.contains { $0.providerID == .claude })
+        XCTAssertFalse(store.loadLocalResetDetectionState().entries.contains { $0.providerID == .claude })
+        XCTAssertTrue(center.requests.isEmpty)
+        XCTAssertEqual(center.authorizationRequestCount, 0)
+    }
+
+    func testFreshClaudeLifecycleSourceCannotScheduleNotificationDespiteEnabledPreferences() async {
+        let (service, center, store) = makeService()
+        await service.evaluate([makeState(providerID: .claude, resetAfter: 3_600, usedPercentage: 50)], now: now)
+        XCTAssertTrue(center.requests.isEmpty)
+        XCTAssertTrue(store.load().entries.isEmpty)
+        XCTAssertTrue(store.loadLocalResetDetectionState().entries.isEmpty)
+        XCTAssertEqual(center.authorizationRequestCount, 0)
+    }
+
+    private func seedClaudeNotificationState(_ store: TestNotificationStateStore) {
+        store.save(.init(entries: ProviderID.allCases.map {
+            .init(providerID: $0, windowID: "primary", resetWindowIdentityMinute: 123,
+                  currentResetMinute: 123, emittedThresholdMinutes: [60], lastObservedMinute: 120)
+        }))
+        store.saveLocalResetDetectionState(.init(entries: ProviderID.allCases.map {
+            .init(providerID: $0, windowID: "primary", cycleIdentifier: "synthetic",
+                  providerCycleIdentifier: nil, resetMinute: 123, capturedAtSecond: 120,
+                  usedPercentage: 50, lastNotifiedCycleIdentifier: nil)
+        }))
+    }
+
     func testReserveDoesNotSendRemindersCompletedResetsOrRequestPermission() async {
         for bucket in ["base_model_inference", "gpt-reserve"] {
             let (service, center, store) = makeService(status: .notDetermined)
@@ -178,6 +330,22 @@ final class NotificationServiceTests: XCTestCase {
         XCTAssertEqual(center.requests.count, 1)
     }
 
+    func testDisablingNotificationsDuringStatusLookupPreventsLatePrompt() async {
+        let name = "PermissionRace-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let preferences = SettingsStore(defaults: defaults)
+        preferences.setNotificationsEnabled(true)
+        let center = TestUserNotificationCenter(status: .notDetermined)
+        center.onStatusLookup = { preferences.setNotificationsEnabled(false) }
+        let service = NotificationService(center: center, stateStore: TestNotificationStateStore(),
+                                          preferences: preferences)
+        let status = await service.requestAuthorization()
+        XCTAssertFalse(preferences.areNotificationsEnabled)
+        XCTAssertEqual(status, .notDetermined)
+        XCTAssertEqual(center.authorizationRequestCount, 0)
+    }
+
     func testExplicitPermissionRequestDoesNotEvaluateOrDeliverSnapshots() async {
         let clock = TestDateSource(now)
         let center = TestUserNotificationCenter(status: .notDetermined)
@@ -307,8 +475,8 @@ final class NotificationServiceTests: XCTestCase {
         service.prepareForLaunch()
         await center.waitForRemovalCount(1)
 
-        XCTAssertEqual(center.pendingIdentifiers, [claudeIdentifier])
-        XCTAssertEqual(center.removedIdentifiers, [[codexIdentifier]])
+        XCTAssertTrue(center.pendingIdentifiers.isEmpty)
+        XCTAssertEqual(center.removedIdentifiers, [[codexIdentifier, claudeIdentifier]])
     }
 
     func testRestartUsesPersistedLifecycleGenerationToRemoveStalePendingRequest() async {
@@ -373,8 +541,39 @@ final class NotificationServiceTests: XCTestCase {
         )
         await relaunchedService.evaluate([], now: now)
 
-        XCTAssertEqual(center.pendingIdentifiers, [currentClaudeIdentifier])
-        XCTAssertEqual(center.removedIdentifiers.last, [staleCodexIdentifier])
+        XCTAssertTrue(center.pendingIdentifiers.isEmpty)
+        XCTAssertEqual(center.removedIdentifiers.last, [staleCodexIdentifier, currentClaudeIdentifier])
+    }
+
+    func testPreferencesChangedDuringCleanupCannotReplayDisabledReset() async {
+        let (preferences, defaults, suiteName) = makePreferencesWithRemindersDisabled()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        preferences.setNotificationsEnabled(false)
+        let center = TestUserNotificationCenter()
+        let service = NotificationService(center: center, stateStore: TestNotificationStateStore(),
+                                          preferences: preferences)
+        let oldReset = now.addingTimeInterval(3600)
+        await service.evaluate([makeState(resetAt: oldReset, duration: .seconds(18000),
+                                          usedPercentage: 82, capturedAt: now)], now: now)
+        let capture = oldReset.addingTimeInterval(30)
+        func newCycle(at date: Date) -> ProviderState {
+            makeState(resetAt: oldReset.addingTimeInterval(18000), duration: .seconds(18000),
+                      usedPercentage: 1, capturedAt: date)
+        }
+        center.blocksPendingRequestLookups = true
+        let evaluation = Task {
+            await service.evaluate([newCycle(at: capture), .loading(.claude)], now: capture)
+        }
+        await center.waitForPendingLookupCount(2)
+        preferences.setNotificationsEnabled(true)
+        let change = Task { await service.preferencesDidChange() }
+        await center.waitForPendingLookupCount(3)
+        center.resumePendingRequestLookups()
+        await change.value
+        await evaluation.value
+        let next = capture.addingTimeInterval(60)
+        await service.evaluate([newCycle(at: next)], now: next)
+        XCTAssertTrue(center.requests.isEmpty)
     }
 
     func testGenuineLocalResetEmitsOneLocalizedCompletedNotification() async throws {
@@ -698,7 +897,7 @@ final class NotificationServiceTests: XCTestCase {
         XCTAssertEqual(center.authorizationRequestCount, 0)
     }
 
-    func testDisabledProviderSchedulesNoNotificationWhileAnotherProviderStillDoes() async {
+    func testDisabledCodexDoesNotGiveClaudeNotificationEntitlement() async {
         let suiteName = "dev.quotapulse.tests.notifications.provider-disabled.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -720,8 +919,7 @@ final class NotificationServiceTests: XCTestCase {
             now: now
         )
 
-        XCTAssertEqual(center.requests.count, 1)
-        XCTAssertEqual(center.requests.first?.title, "Claude Code Weekly quota resets in 6 hours")
+        XCTAssertTrue(center.requests.isEmpty)
     }
 
     func testDisablingProviderCancelsOnlyThatProvidersPendingQuotaRequests() async {
@@ -780,6 +978,25 @@ final class NotificationServiceTests: XCTestCase {
         XCTAssertNotNil(currentIdentifier)
         XCTAssertEqual(center.pendingIdentifiers, [currentIdentifier].compactMap { $0 })
         XCTAssertFalse(center.removedIdentifiers.joined().contains(currentIdentifier ?? ""))
+    }
+
+    func testSecondDisableRechecksPendingRequestsAfterStaleLookup() async {
+        let center = TestUserNotificationCenter()
+        center.tracksRequestsAsPending = true
+        let service = NotificationService(center: center, stateStore: TestNotificationStateStore())
+        await service.evaluate([], now: now)
+        center.snapshotBeforeBlocking = true
+        center.blocksPendingRequestLookups = true
+        service.providerEnablementDidChange(.codex, isEnabled: false)
+        await center.waitForPendingLookupCount(2)
+        service.providerEnablementDidChange(.codex, isEnabled: true)
+        await service.evaluate([makeState(resetAfter: 6 * 3_600)], now: now)
+        XCTAssertEqual(center.pendingIdentifiers.count, 1)
+        service.providerEnablementDidChange(.codex, isEnabled: false)
+        center.resumePendingRequestLookups()
+        await service.waitForProviderCleanupForTesting(.codex)
+        XCTAssertTrue(center.pendingIdentifiers.isEmpty)
+        XCTAssertEqual(center.pendingLookupCount, 3)
     }
 
     func testDisableEnableDisableConvergesToDisabledAndRemovesEnabledGeneration() async {
@@ -1070,7 +1287,7 @@ final class NotificationServiceTests: XCTestCase {
         XCTAssertEqual(center.requests.count, 1)
     }
 
-    func testOneProviderNotificationStateDoesNotAffectAnotherProvider() async {
+    func testUnsupportedClaudeCannotAffectCodexNotificationState() async {
         let (service, center, _) = makeService()
         let states = [
             makeState(providerID: .codex, windowID: "primary", resetAfter: 6 * 3_600),
@@ -1080,10 +1297,9 @@ final class NotificationServiceTests: XCTestCase {
         await service.evaluate(states, now: now)
         await service.evaluate(states, now: now.addingTimeInterval(60))
 
-        XCTAssertEqual(center.requests.count, 2)
+        XCTAssertEqual(center.requests.count, 1)
         XCTAssertEqual(Set(center.requests.map(\.title)), [
             "Codex Weekly quota resets in 6 hours",
-            "Claude Code Weekly quota resets in 6 hours",
         ])
     }
 
@@ -1181,13 +1397,7 @@ final class NotificationServiceTests: XCTestCase {
     }
 
     func testLiveDevelopmentNotificationWhenExplicitlyEnabled() async throws {
-        let debugBundleIdentifier = "dev.quotapulse.development.app"
-        let isEnabled = ProcessInfo.processInfo.environment["QUOTAPULSE_RUN_LIVE_NOTIFICATION_TEST"] == "1"
-            || UserDefaults.standard.bool(forKey: "runLiveNotificationTest")
-        guard isEnabled else {
-            throw XCTSkip("Set QUOTAPULSE_RUN_LIVE_NOTIFICATION_TEST=1 for the opt-in system notification check.")
-        }
-        XCTAssertEqual(Bundle.main.bundleIdentifier, debugBundleIdentifier)
+        try requireLiveTest("QUOTAPULSE_RUN_LIVE_NOTIFICATION_TEST")
 
         let identifier = "quotapulse.test-notification"
         let systemCenter = UNUserNotificationCenter.current()
@@ -1301,10 +1511,13 @@ private final class TestUserNotificationCenter: UserNotificationCentering {
     private(set) var removedIdentifiers: [[String]] = []
     var authorizationResult = true
     var yieldsBeforeReturningAuthorizationStatus = false
+    var onStatusLookup: (() -> Void)?
     var onRequestAuthorization: (() -> Void)?
     var pendingIdentifiers: [String] = []
     var tracksRequestsAsPending = false
+    var beforeAdd: (() async -> Void)?
     var blocksPendingRequestLookups = false
+    var snapshotBeforeBlocking = false
     private(set) var pendingLookupCount = 0
     private var pendingLookupContinuations: [CheckedContinuation<Void, Never>] = []
     private var pendingLookupWaiters: [(Int, CheckedContinuation<Void, Never>)] = []
@@ -1315,6 +1528,7 @@ private final class TestUserNotificationCenter: UserNotificationCentering {
     }
 
     func authorizationStatus() async -> NotificationAuthorizationStatus {
+        onStatusLookup?()
         if yieldsBeforeReturningAuthorizationStatus {
             await Task.yield()
         }
@@ -1329,6 +1543,7 @@ private final class TestUserNotificationCenter: UserNotificationCentering {
     }
 
     func add(_ request: LocalNotificationRequest) async throws {
+        await beforeAdd?()
         requests.append(request)
         if tracksRequestsAsPending {
             pendingIdentifiers.removeAll { $0 == request.identifier }
@@ -1345,6 +1560,7 @@ private final class TestUserNotificationCenter: UserNotificationCentering {
     }
 
     func pendingRequestIdentifiers() async -> [String] {
+        let snapshot = snapshotBeforeBlocking ? pendingIdentifiers : nil
         pendingLookupCount += 1
         resumePendingLookupWaiters()
         if blocksPendingRequestLookups {
@@ -1352,7 +1568,7 @@ private final class TestUserNotificationCenter: UserNotificationCentering {
                 pendingLookupContinuations.append(continuation)
             }
         }
-        return pendingIdentifiers
+        return snapshot ?? pendingIdentifiers
     }
 
     func waitForPendingLookupCount(_ count: Int) async {

@@ -30,6 +30,14 @@ final class RefreshLifecycleTests: XCTestCase {
     }
 
     func testScheduleWaitsForNotificationEvaluationWithoutLosingDeadline() async throws {
+        try await checkNotificationDelay(clockAdjustment: 60, expected: 840)
+    }
+
+    func testRollbackDuringNotificationEvaluationCannotExtendRefreshDelay() async throws {
+        try await checkNotificationDelay(clockAdjustment: -3600, expected: 900)
+    }
+
+    private func checkNotificationDelay(clockAdjustment: TimeInterval, expected: TimeInterval) async throws {
         let clock = TestDateSource(Date(timeIntervalSince1970: 2_000_000_000))
         let state = LifecycleProviderState(now: clock.current)
         let sleeper = ControlledRefreshSleeper()
@@ -51,13 +59,74 @@ final class RefreshLifecycleTests: XCTestCase {
         let activeRequestCount = await sleeper.activeRequestCount
         XCTAssertEqual(activeRequestCount, 0)
 
-        clock.advance(by: 60)
+        clock.advance(by: clockAdjustment)
         notifications.resumeEvaluation()
         await sleeper.waitForRequestCount(1)
 
         let latestDurationSeconds = await sleeper.latestDurationSeconds
         let scheduledDelay = try XCTUnwrap(latestDurationSeconds)
-        XCTAssertEqual(scheduledDelay, 14 * 60, accuracy: 0.01)
+        XCTAssertEqual(scheduledDelay, expected, accuracy: 0.01)
+        model.terminate()
+    }
+
+    func testRollbackWhileSleepingCannotExtendRefreshDelay() async {
+        let clock = TestDateSource(Date(timeIntervalSince1970: 2_000_000_000))
+        let sleeper = ControlledRefreshSleeper()
+        let model = makeModel(provider: LifecycleProvider(state: LifecycleProviderState(now: clock.current)),
+                              sleeper: sleeper, now: clock.current)
+        model.start()
+        await sleeper.waitForRequestCount(1)
+        model.systemWillSleep()
+        await sleeper.waitForActiveRequestCount(0)
+        clock.advance(by: -3600)
+        model.systemDidWake()
+        await sleeper.waitForRequestCount(2)
+        let delay = await sleeper.latestDurationSeconds
+        XCTAssertEqual(delay, 900)
+        model.terminate()
+    }
+
+    func testClockChangesRearmOneDeadlineWithoutExtendingTheRefreshInterval() async throws {
+        let clock = TestDateSource(Date(timeIntervalSince1970: 2_000_000_000))
+        let state = LifecycleProviderState(now: clock.current)
+        let sleeper = ControlledRefreshSleeper()
+        let model = makeModel(provider: LifecycleProvider(state: state, id: .claude),
+                              sleeper: sleeper, now: clock.current)
+        await model.refresh()
+        await sleeper.waitForRequestCount(1)
+        clock.advance(by: 899)
+        model.systemClockDidChange()
+        await sleeper.waitForRequestCount(2)
+        let remaining = await sleeper.latestDurationSeconds
+        XCTAssertEqual(remaining, 1)
+        clock.advance(by: -3600)
+        model.systemClockDidChange()
+        await sleeper.waitForRequestCount(3)
+        let bounded = await sleeper.latestDurationSeconds
+        XCTAssertEqual(bounded, 900)
+        model.terminate()
+    }
+
+    func testClockChangesDropStalePublicationAndDiagnosticsWithoutFetching() async {
+        for adjustment in [-301.0, 901.0] {
+            let clock = TestDateSource(Date(timeIntervalSince1970: 2_000_000_000))
+            let state = LifecycleProviderState(now: clock.current)
+            let model = makeModel(provider: LifecycleProvider(state: state, id: .claude),
+                                  sleeper: ControlledRefreshSleeper(), now: clock.current)
+            await model.refresh()
+            XCTAssertNotNil(model.lastUpdatedAt)
+            let before = await model.compatibilityDiagnostics()
+            XCTAssertEqual(before.providers.first?.usageMetadataAvailable, true)
+            clock.advance(by: adjustment)
+            let current = await model.compatibilityDiagnostics()
+            XCTAssertEqual(current.providers.first?.usageMetadataAvailable, false)
+            model.systemClockDidChange()
+            XCTAssertNil(model.providerStates.first?.snapshot)
+            XCTAssertNil(model.lastUpdatedAt)
+            let count = await state.invocationCount
+            XCTAssertEqual(count, 1)
+            model.terminate()
+        }
     }
 
     func testManualRefreshRunsImmediately() async {
@@ -472,6 +541,27 @@ final class RefreshLifecycleTests: XCTestCase {
 
         await state.unblockInvocation(2)
         await waitUntilRefreshFinishes(model)
+    }
+
+    func testReenableDuringSleepingRefreshIsServicedOnceOnWake() async {
+        let state = LifecycleProviderState(blockedInvocations: [1])
+        let model = makeModel(provider: LifecycleProvider(state: state), sleeper: ControlledRefreshSleeper())
+        model.refreshManually()
+        await state.waitForInvocationCount(1)
+        model.systemWillSleep()
+        model.applyProviderEligibilityChange(.codex, isEnabled: false)
+        model.applyProviderEligibilityChange(.codex, isEnabled: true)
+        model.refreshAfterProviderEnablement(.codex)
+        await state.unblockInvocation(1)
+        await waitUntilRefreshFinishes(model)
+        let before = await state.invocationCount
+        XCTAssertEqual(before, 1)
+        model.systemDidWake()
+        model.systemDidWake()
+        await waitUntilRefreshFinishes(model)
+        let after = await state.invocationCount
+        XCTAssertEqual(after, 2)
+        XCTAssertEqual(model.providerStates.first?.status, .available)
     }
 
     func testSleepWakeAndActivationResumeExactlyOneSchedule() async {

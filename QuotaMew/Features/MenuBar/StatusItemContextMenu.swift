@@ -21,16 +21,21 @@ final class StatusItemContextMenu: NSObject {
         openSettings: @escaping @MainActor () -> Void,
         openActivity: @escaping @MainActor () -> Void = {},
         quit: @escaping @MainActor () -> Void,
+        activityProviderID: ProviderID = .codex,
         locale: Locale = .autoupdatingCurrent
     ) {
         self.refresh = refresh
         self.openSettings = openSettings
-        self.openActivity = openActivity
+        self.openActivity = {
+            if activityProviderID.capabilities.offers(.accountActivity) { openActivity() }
+        }
         self.quit = quit
         super.init()
         menu.autoenablesItems = false
         add("Refresh Now", action: #selector(refreshNow), locale: locale)
-        add("Account Activity…", action: #selector(showActivity), locale: locale)
+        if activityProviderID.capabilities.offers(.accountActivity) {
+            add("Account Activity…", action: #selector(showActivity), locale: locale)
+        }
         add("Settings…", action: #selector(showSettings), locale: locale)
         menu.addItem(.separator())
         add("Quit QuotaMew", action: #selector(quitApplication), keyEquivalent: "q", locale: locale)

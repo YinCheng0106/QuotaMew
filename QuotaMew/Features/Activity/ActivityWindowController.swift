@@ -26,7 +26,7 @@ final class ActivityWindowController: NSObject, NSWindowDelegate {
     }
 
     func show() {
-        guard !isTornDown else { return }
+        guard !isTornDown, model.providerID.capabilities.offers(.accountActivity) else { return }
         if window == nil {
             let window = windowFactory(ActivityWindowView(model: model, openSettings: openSettings))
             window.delegate = self

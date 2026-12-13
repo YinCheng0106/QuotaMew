@@ -45,17 +45,17 @@ QuotaMew 可直接在 macOS 選單列顯示 5 小時與每週配額，點開即�
 | Provider | 狀態 | 整合方式 |
 | --- | --- | --- |
 | Codex | **Supported** | 已使用 ChatGPT.app 內附的 Codex runtime 驗證；探索時也保留舊 Codex.app 與相容獨立 CLI 位置作為 fallback。 |
-| Claude Code | **Experimental / Unverified** | 已實作有大小上限的本機 snapshot reader，但 opt-in status-line bridge 與符合資格之真實訂閱帳號驗證尚未完成。 |
+| Claude Code | **Experimental / Unverified** | 開發分支含被動快照讀取與 helper。未自動安裝，符合資格的真實訂閱驗收仍待完成，重設通知停用。 |
 
 ChatGPT.app 支援依賴未文件化的封裝細節：內附 Codex runtime 的路徑不是穩定的公開 contract。因此 ChatGPT 更新後，QuotaMew 可能需要相容性調整。
 
 ## 安裝
 
-### 下載 Release Candidate
+### 下載穩定版
 
-目前公開的 release candidate 為 **QuotaMew v0.2.0 RC.2**。近期 ChatGPT Desktop 更改內附 Codex CLI 的封裝配置後，RC.2 修復 Codex 額度偵測，並保留對先前內附 runtime、支援的舊版 Codex.app 與獨立 CLI 備援路徑的相容性。Beta 1 以先前的 QuotaPulse 名稱發行，其歷史發行紀錄與產物保留原名。
+從 [QuotaMew v0.2.0](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.2.0) 下載 `QuotaMew-v0.2.0.dmg`。穩定版包含新版 ChatGPT Desktop 的 Codex 路徑相容性修正。早期 QuotaPulse 發行檔保留原名。
 
-請從 [QuotaMew v0.2.0-rc.2 Release](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.2.0-rc.2) 下載 `QuotaMew-v0.2.0-rc.2.dmg`。
+[預覽版 v0.3.0-beta.1](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.3.0-beta.1) 另有需主動啟用的 Codex 帳號活動視窗。可用 ⌘R 重新整理，切換帳號後請先重新整理。來源日期的時區與涵蓋範圍未完整定義，Token 用量不能換算帳單。
 
 1. 下載最新的 `.dmg`。
 2. 開啟磁碟映像檔。
@@ -70,7 +70,7 @@ ChatGPT.app 支援依賴未文件化的封裝細節：內附 Codex runtime 的�
   <img src="docs/images/quotamew-onboarding.png" width="440" alt="QuotaMew Onboarding 顯示 Provider 狀態、隱私資訊、顯示偏好與登入時啟動" />
 </p>
 
-> 目前的 RC 使用 Apple Development 簽章，尚未使用 Apple Developer ID 完成簽署與公證；第一次開啟時 macOS 可能需要透過「系統設定 → 隱私權與安全性 → 仍要打開」額外核准。
+> 兩個公開 DMG 均使用 Apple Development 簽章，尚無 Developer ID 與公證。請先核對來源及校驗碼。
 
 ### 從原始碼建置
 
@@ -126,7 +126,7 @@ QuotaMew 在本機處理用量資料，不需要 QuotaMew 帳號、後端、分�
 - 驗證憑證
 - provider session 內容
 
-使用 Codex 時，QuotaMew 只會向本機安裝的 runtime 傳送取得 rate-limit 資料所需的 app-server protocol request；該 runtime 仍依原本設計處理 provider 通訊與驗證。使用 Claude Code 時，目前實作的 reader 只接受小型、有版本的 legacy QuotaPulse 自有 snapshot，不會掃描 transcript、history、credential 或內部 usage cache。
+[Codex app-server](https://learn.chatgpt.com/docs/app-server) 負責登入與供應商通訊。除額度請求外，啟用帳號活動後可透過既有連線呼叫 `account/usage/read`，只在記憶體中保留目前快照。Claude helper 僅在明確設定後處理[狀態列](https://code.claude.com/docs/en/statusline)輸入，既有顯示命令可收到完整輸入。快照只保存額度、必要版本及擷取時間，不掃描對話或認證檔。
 
 以上描述的是 QuotaMew 的實作邊界，不會改變 ChatGPT、Codex、Claude Code、macOS 或 Mac 上其他軟體本身的隱私與網路行為。
 
@@ -134,11 +134,11 @@ QuotaMew 在本機處理用量資料，不需要 QuotaMew 帳號、後端、分�
 
 QuotaMew 優先採用事件驅動更新、保守的刷新週期、有上限的 process output，以及同一時間只進行一個合併後的刷新。倒數畫面本身不會觸發 provider request。
 
-在開發機約一小時的測試中，QuotaMew 閒置記憶體維持在約 48 MB；開啟選單或「設定」時曾短暫到約 70 MB，刷新時則短暫增加約 10–20 MB，之後都會往基準值回落。觀察到的閒置 CPU 接近 0%。這些是單一開發環境的觀察結果，不是所有環境的保證；量測條件與限制請參閱 [docs/PERFORMANCE.md](docs/PERFORMANCE.md)。
+[早期開發機測試](docs/PERFORMANCE.md)的閒置記憶體約 48 MB。[前次隔離 Release 合成測試](docs/PRODUCT_COMPLETION_PROGRAM.md)在開啟帳號活動前的 RSS 約 57.7 MB，反覆開關視窗後約 117.0 MB。新一輪的工作負載與限制見[候選整合報告](docs/BETA_2_INTEGRATION_REPORT.md)。50 MB 目標仍未達成。
 
 ## Provider 相容性疑難排解
 
-如果 provider 用量變成無法取得，請開啟**「設定」→「診斷」**並選擇**「複製診斷資訊」**，再把英文報告貼到 GitHub Issue。報告只包含 allowlist 允許的版本、系統、provider、runtime、連線、刷新與 metadata 可用狀態；不包含憑證、prompt、session、專案資料、私密路徑、原始 provider 回應或實際額度百分比。
+若無法取得用量，請開啟**「設定」→「一般」→「診斷」**，選擇**「複製診斷資訊」**，分享前先檢閱英文報告。報告只包含允許的版本、系統、提供者、執行環境、連線、刷新與中繼資料可用狀態，不包含憑證、提示詞、工作階段、專案資料、私密路徑、原始回應或實際額度百分比。
 
 請勿附上原始 app-server output、Codex session 檔、驗證檔案或範圍過大的系統 log。
 
@@ -148,12 +148,12 @@ QuotaMew 優先採用事件驅動更新、保守的刷新週期、有上限的 p
 - 已在 Apple silicon 驗證；Intel Mac 尚未驗證
 - ChatGPT.app Codex runtime 探索依賴未文件化的 bundle 路徑
 - Claude Code 支援為 Experimental / Unverified
-- 目前 RC DMG 尚無 Developer ID 簽章與 Apple 公證
-- 沒有用量歷史與雲端同步
+- 公開版尚未完成 Developer ID 簽章與公證
+- 不保存帳號活動歷史，也不進行雲端同步
 - 沒有 iPhone App
 - 尚未實作官方外部 Reset Intelligence feed 擷取
 
-## Beta 3 選單列呈現
+## 選單列呈現
 
 選單列可以在 Single 模式顯示一個指定額度，也可以在 Overview 模式同時顯示兩個一般額度視窗。`5H` 代表 5 小時額度，`W` 代表每週額度，`R` 代表 Luna Reserve。例如「剩餘」可能顯示為 `5H 86% · W 71%`；「已使用」則可能顯示為 `5H 14% · W 29%`。這些是呈現模式，不會改變 Provider 的額度資料。
 
@@ -161,13 +161,11 @@ Luna Reserve 是從 Codex 資料觀察到的額外額度 bucket，由 QuotaMew �
 
 ## 路線圖
 
-Beta 3 依精確的正規化 duration，讓 Dashboard、VoiceOver 與通知共用「**5 小時／每週**」名稱；未知長度採安全的通用名稱。**Luna Reserve** 平常以次要精簡列呈現，只有新鮮、有效的一般 Codex 視窗耗盡時才展開。這是顯示規則，不代表 Reserve 已啟用或保證可用；它不取代選單列的一般額度，也不發送重設通知。
+Dashboard、VoiceOver 與通知依視窗長度共用「**5 小時／每週**」名稱。來源可能沒有回報某個視窗或 Reserve。選定的額度缺值時顯示破折號。Reserve 不取代選單列的一般額度，也不發送重設通知。
 
-左鍵維持切換 Dashboard；右鍵開啟原生選單，提供「**立即重新整理**」、「**設定…**」與「**退出 QuotaMew**」，沿用既有刷新、Settings scene 與正常結束流程。
+左鍵切換 Dashboard，右鍵開啟原生選單，可立即重新整理、開啟設定或退出。提供帳號活動的預覽版也會在這裡顯示「帳號活動…」。
 
-Milestone A／B、Product Polish 與 **Milestone C — Onboarding** 已完成。RC.2 維持 v0.2.0 凍結的功能範圍，聚焦修復 ChatGPT Desktop Codex runtime 相容性並完成發行驗證。外部 Reset Intelligence feed／network／matching 工作移至 v0.3。詳見 [v0.2 計畫](docs/V0_2_PLAN.md) 與[人工驗收清單](docs/RUNTIME_TESTING.md#v02-product-polish-acceptance)。
-
-QuotaMew 現已包含本機 reset-cycle detection。未來可能進行經審查的 Claude Code opt-in bridge、更廣泛的 provider 與硬體驗證、簽章與 notarization，以及保留來源連結的官方 Reset Intelligence feed 擷取；這些未來項目都不是目前已實作功能。詳情請參閱 [ROADMAP.md](ROADMAP.md)。
+帳號活動洞察已合併至 main，尚未納入公開預覽版。[beta.2 整合報告](docs/BETA_2_INTEGRATION_REPORT.md)說明本機待審的可靠性修正與 Claude 實驗性基礎。額度歷史、用量節奏、預測、其他提供者與自動更新均不在這次預覽範圍。詳見[路線圖](ROADMAP.md)。
 
 ## 參與貢獻
 

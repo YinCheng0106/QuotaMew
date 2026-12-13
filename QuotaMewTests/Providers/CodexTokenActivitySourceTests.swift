@@ -133,10 +133,7 @@ final class CodexTokenActivitySourceTests: XCTestCase {
     }
 
     func testLiveCodexActivityAdapterWhenExplicitlyEnabled() async throws {
-        guard ProcessInfo.processInfo.environment["QUOTAMEW_RUN_LIVE_ACTIVITY_TEST"] == "1"
-            || UserDefaults.standard.bool(forKey: "runLiveCodexActivityTest") else {
-            throw XCTSkip("Opt-in live activity check disabled")
-        }
+        try requireLiveTest("QUOTAMEW_RUN_LIVE_ACTIVITY_TEST")
         let locator = CodexExecutableLocator()
         _ = try XCTUnwrap(locator.locate(), "Installed runtime required")
         let client = CodexAppServerClient(locator: locator)
@@ -155,7 +152,7 @@ final class CodexTokenActivitySourceTests: XCTestCase {
             XCTAssertEqual(snapshot.source, .codexAccountUsage)
             XCTAssertTrue(snapshot.capturedAt >= start && snapshot.capturedAt <= Date())
             XCTAssertLessThanOrEqual(snapshot.buckets.count, 366)
-            XCTAssertEqual(snapshot.buckets.map(\.sourceDate), snapshot.buckets.map(\.sourceDate).sorted())
+            XCTAssertTrue(snapshot.buckets.map(\.sourceDate) == snapshot.buckets.map(\.sourceDate).sorted())
             XCTAssertEqual(Set(snapshot.buckets.map(\.sourceDate)).count, snapshot.buckets.count)
             for bucket in snapshot.buckets {
                 XCTAssertTrue((try? ProviderCalendarDate(bucket.sourceDate.rawValue)) != nil)

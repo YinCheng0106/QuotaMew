@@ -45,17 +45,17 @@ The General settings screen brings the key presentation choices together: Remain
 | Provider | Status | Integration |
 | --- | --- | --- |
 | Codex | **Supported** | Validated with the Codex runtime bundled in ChatGPT.app. Legacy Codex.app and compatible standalone CLI locations are retained as discovery fallbacks. |
-| Claude Code | **Experimental / Unverified** | The bounded local snapshot reader is implemented, but the opt-in status-line bridge and validation with a real eligible subscribed account are not complete. |
+| Claude Code | **Experimental / Unverified** | The development branch includes a passive snapshot reader and helper. Setup is manual, eligible subscription validation remains open and reset notifications are disabled. |
 
 ChatGPT.app support relies on an undocumented packaging detail: the bundled Codex runtime path is not a stable public contract. ChatGPT updates may therefore require QuotaMew compatibility updates.
 
 ## Installation
 
-### Download the release candidate
+### Download the stable release
 
-The current public release candidate is **QuotaMew v0.2.0 RC.2**. It restores Codex quota detection on recent ChatGPT Desktop releases after a change to the bundled Codex CLI layout, while retaining support for the previous bundled runtime and supported legacy/standalone CLI fallbacks. Beta 1 was released under the previous QuotaPulse name; its historical release records and artifacts retain that name.
+Download `QuotaMew-v0.2.0.dmg` from [QuotaMew v0.2.0](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.2.0). This release supports the updated ChatGPT Desktop Codex runtime layout. Earlier QuotaPulse artifacts retain their original names.
 
-Download the [QuotaMew v0.2.0-rc.2 release](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.2.0-rc.2), then choose `QuotaMew-v0.2.0-rc.2.dmg`.
+[Preview v0.3.0-beta.1](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.3.0-beta.1) also offers an opt-in Codex Account Activity window. Press ⌘R to refresh after switching accounts. The source controls date boundaries and coverage. Token activity does not establish billing.
 
 1. Download the latest `.dmg`.
 2. Open the disk image.
@@ -70,7 +70,7 @@ On first launch, QuotaMew explains provider status, local privacy, display prefe
   <img src="docs/images/quotamew-onboarding.png" width="440" alt="QuotaMew onboarding showing provider status, privacy information, display preferences, and Launch at Login" />
 </p>
 
-> The current RC is Apple Development signed, not signed or notarized with an Apple Developer ID. macOS may require additional approval on first launch through **System Settings → Privacy & Security → Open Anyway**.
+> Both public DMGs use Apple Development signing and lack Developer ID signing and notarization. Verify the source and checksum before installing.
 
 ### Build from source
 
@@ -126,7 +126,7 @@ QuotaMew processes usage data locally and does not require a QuotaMew account, b
 - authentication credentials
 - provider session contents
 
-For Codex, QuotaMew sends only the app-server protocol requests needed to obtain rate-limit data to the locally installed runtime; that runtime performs its normal provider communication and authentication. For Claude Code, the implemented reader accepts only a small, versioned legacy QuotaPulse-owned snapshot and does not scan transcripts, history, credentials, or internal usage caches.
+The local [Codex app-server](https://learn.chatgpt.com/docs/app-server) handles authentication and provider communication. Enabling Account Activity allows `account/usage/read` over an existing connection. Only the current snapshot is kept in memory. When explicitly configured, the Claude helper processes [status-line input](https://code.claude.com/docs/en/statusline) and can forward the full input to the existing renderer. The snapshot stores only quota windows, required version metadata and capture time. QuotaMew does not scan transcripts or credentials.
 
 These statements describe QuotaMew's implementation boundary. They do not override the privacy or network behavior of ChatGPT, Codex, Claude Code, macOS, or other software running on the Mac.
 
@@ -134,11 +134,11 @@ These statements describe QuotaMew's implementation boundary. They do not overri
 
 QuotaMew favors event-driven updates, a conservative refresh cadence, bounded process output, and one coalesced refresh at a time. Countdown presentation does not trigger provider requests.
 
-In approximately one hour of development-machine testing, QuotaMew idle memory remained around 48 MB. Opening the menu or Settings temporarily reached about 70 MB, and refreshes temporarily added roughly 10–20 MB before returning toward baseline. Idle CPU was observed near zero. These are observations from one development environment, not universal guarantees. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for conditions and limitations.
+An [earlier development-machine run](docs/PERFORMANCE.md) measured about 48 MB at idle. The [completion program](docs/PRODUCT_COMPLETION_PROGRAM.md) measured 57.7 MB RSS before opening Activity and 117.0 MB after repeated window use. See the [beta.2 measurements](docs/BETA_2_INTEGRATION_REPORT.md) for the isolated workload and its limitations. The 50 MB goal remains open.
 
 ## Provider compatibility troubleshooting
 
-If provider usage becomes unavailable, open **Settings → Diagnostics** and select **Copy Diagnostics**. Paste the English report into the GitHub issue. The report contains only allowlisted version, system, provider, runtime, connection, refresh, and metadata-availability fields; it excludes credentials, prompts, sessions, project data, private paths, raw provider responses, and exact quota percentages.
+If provider usage becomes unavailable, open **Settings → General → Diagnostics** and select **Copy Diagnostics**. Review the English report before sharing it. The report includes only approved version, system, provider, runtime, connection, refresh and metadata-availability fields. It excludes credentials, prompts, sessions, project data, private paths, raw provider responses and quota percentages.
 
 Do not attach raw app-server output, Codex session files, authentication files, or broad system logs.
 
@@ -148,12 +148,12 @@ Do not attach raw app-server output, Codex session files, authentication files, 
 - Validated on Apple silicon; Intel Macs are not yet validated
 - ChatGPT.app Codex runtime discovery depends on an undocumented bundle path
 - Claude Code support is Experimental / Unverified
-- The current RC DMG has no Developer ID signing or Apple notarization
-- No usage history or cloud sync
+- Public artifacts lack Developer ID signing and notarization
+- No persistent activity history or cloud sync
 - No iPhone app
 - Official external Reset Intelligence feed ingestion is not implemented
 
-## Beta 3 menu bar presentation
+## Menu bar presentation
 
 The menu bar can show one selected quota in Single mode or both regular windows in Overview mode. `5H` means the 5-hour quota, `W` means Weekly, and `R` means Luna Reserve. For example, Remaining may appear as `5H 86% · W 71%`; Used presents the complementary values, such as `5H 14% · W 29%`. These are presentation modes and do not change provider quota data.
 
@@ -161,13 +161,11 @@ Luna Reserve is an additional quota bucket observed from Codex data and presente
 
 ## Roadmap
 
-The Beta 3 release uses shared **5-hour / Weekly** window names in Dashboard, VoiceOver, and notifications, based on exact normalized durations. Unknown durations use a safe generic name. **Luna Reserve** appears as a compact secondary row while regular Codex quota is usable; it expands when a fresh, valid regular window is exhausted. This is a display rule, not a claim that Reserve is active or usable. Reserve never replaces the regular menu-bar metric and does not send reset notifications.
+The Dashboard, VoiceOver labels and notifications use **5-hour** and **Weekly** for matching durations. The provider can omit either window or Reserve. A missing selection shows a dash. Reserve never replaces the regular menu-bar metric and does not send reset notifications.
 
-Left-click toggles Dashboard. Right-click opens a native menu with **Refresh Now**, **Settings…**, and **Quit QuotaMew**, using the existing refresh, Settings scene, and normal termination paths.
+Left-click toggles Dashboard. Right-click opens the native menu for refresh, settings and quit. The Account Activity preview adds **Account Activity…** to this menu.
 
-Milestones A and B, Product Polish, and **Milestone C — Onboarding** are complete. RC.2 keeps the v0.2.0 feature scope frozen and focuses on the ChatGPT Desktop Codex runtime compatibility repair plus release validation. External Reset Intelligence feed/network/matching work is planned for v0.3. See [the v0.2 plan](docs/V0_2_PLAN.md) and [manual acceptance checklist](docs/RUNTIME_TESTING.md#v02-product-polish-acceptance).
-
-QuotaMew now includes local reset-cycle detection. Future work may include a reviewed Claude Code opt-in bridge, broader provider and hardware validation, signed/notarized distribution, and source-linked official Reset Intelligence feed ingestion. These future items are not implemented claims. See [ROADMAP.md](ROADMAP.md).
+Activity Insights has merged into main and is not included in the public preview. The [beta.2 integration report](docs/BETA_2_INTEGRATION_REPORT.md) covers the proposed reliability changes and experimental Claude foundation under local review. Quota history, pacing, predictions, additional providers and automatic updates remain outside this preview. See the [roadmap](ROADMAP.md).
 
 ## Contributing
 

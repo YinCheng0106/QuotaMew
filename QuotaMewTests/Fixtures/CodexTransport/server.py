@@ -2,6 +2,7 @@
 import json
 import os
 import selectors
+import signal
 import sys
 
 control = os.open(sys.argv[1], os.O_RDWR)
@@ -27,6 +28,10 @@ while True:
                 action = message["action"]
                 if action == "eof":
                     sys.exit(0)
+                if action == "idle-stubborn":
+                    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+                    print("not-json", flush=True)
+                    signal.pause()
                 if action == "oversized":
                     print("x" * 4097, flush=True)
                 elif action == "valid-production-boundary":
@@ -53,6 +58,7 @@ while True:
                 initialized += 1
                 assert message["id"] == 1
                 assert active is None
+                print(json.dumps({"id": 1, "result": {"userAgent": "fixture/1.2.3"}}), flush=True)
             elif message["method"] == "initialized":
                 assert initialized == 1
             else:

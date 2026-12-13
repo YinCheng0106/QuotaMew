@@ -6,6 +6,8 @@ are used. See docs/RELEASE_MANIFEST.md for the intentionally strict policy.
 """
 
 import argparse
+import hashlib
+import stat
 from contextlib import contextmanager
 import json
 import os
@@ -22,6 +24,7 @@ from xml.parsers.expat import ExpatError
 
 MANIFEST_FILENAME = "quotamew-release-manifest.json"
 BUNDLE_ID = "dev.quotapulse.app"
+HELPER_ID = "dev.quotapulse.claude-bridge"
 MAX_SAFE_INTEGER = 2**53 - 1
 MAX_BYTES = 65536
 TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?", re.ASCII)
@@ -39,7 +42,7 @@ def require(condition, reason):
 
 
 def identity(tag, channel, filename):
-    require(isinstance(tag, str), "Invalid tag")
+    require(isinstance(tag, str) and len(tag) <= 128, "Invalid tag")
     match = TAG.fullmatch(tag)
     require(match is not None, "Invalid QuotaMew SemVer tag")
     suffix = match[4]
@@ -92,6 +95,166 @@ def serialize(data):
     raw = (json.dumps(ordered, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     require(len(raw) <= MAX_BYTES, "Manifest exceeds website size bound")
     return raw
+
+
+LAST_TAG = "v0.3.0-beta.1"
+LAST_BUILD = 6
+LAST_DIGEST = "93ed9d7e5bce679eea8930110a49ddbd5d786095ba23c87ee194bdf67fd2b924"
+MAX_DMG_BYTES = 512 * 1024 * 1024
+
+
+def version_key(tag):
+    """Same restricted SemVer grammar as the website, including numeric prereleases."""
+    require(isinstance(tag, str), "Invalid tag")
+    identity(tag, "preview" if "-" in tag else "stable", f"QuotaMew-{tag}.dmg")
+    match = TAG.fullmatch(tag)
+    suffix = match[4]
+    parts = tuple((0, int(part)) if part.isdigit() else (1, part)
+                  for part in suffix.split(".")) if suffix else ()
+    return tuple(int(match[i]) for i in (1, 2, 3)), not suffix, parts
+
+
+def validate_progression(data, digest=None):
+    validate_manifest(data)
+    if digest == LAST_DIGEST and data["tag"] == LAST_TAG and data["build"] == LAST_BUILD:
+        return  # Exact published beta only. It predates the embedded helper.
+    require(version_key(data["tag"]) > version_key(LAST_TAG) and data["build"] > LAST_BUILD,
+            "Candidate must advance the published version and build")
+
+
+def upgrade_status(data, installed_tag, installed_build, macos, previews=False):
+    """Offline comparison for an already inspected artifact. No fetching or installation."""
+    validate_manifest(data)
+    require(type(installed_build) is int and 0 < installed_build <= MAX_SAFE_INTEGER, "Invalid installed build")
+    installed = version_key(installed_tag)
+    require(isinstance(macos, str) and re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,3}){0,2}", macos), "Invalid OS")
+    if data["channel"] == "preview" and not previews:
+        return "preview-disabled"
+    if version_key(data["tag"]) <= installed:
+        return "not-newer"
+    require(data["build"] > installed_build, "Non-increasing upgrade build")
+
+    def os_key(value):
+        require(re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,3}){0,2}", value), "Invalid OS")
+        return tuple(int(p) for p in (value.split(".") + ["0", "0"])[:3])
+
+    if os_key(macos) < os_key(data["minimumMacOS"]):
+        return "incompatible-os"
+    if data["signing"] != signing_facts("developer-id", 0, 0):
+        return "distribution-gate-closed"
+    return "eligible-for-review"
+
+
+def file_stamp(info):
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def read_artifact(path, digest=False):
+    """Pin a regular file and reject short, redirected, growing or replaced input."""
+    limit = MAX_DMG_BYTES if digest else MAX_BYTES
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
+        before = os.fstat(source.fileno())
+        require(stat.S_ISREG(before.st_mode) and 0 < before.st_size <= limit, "Invalid artifact size or type")
+        if digest:
+            hasher = hashlib.sha256()
+            remaining = before.st_size
+            while remaining:
+                chunk = source.read(min(remaining, 1024 * 1024))
+                require(chunk, "Short artifact read")
+                hasher.update(chunk)
+                remaining -= len(chunk)
+            result = hasher.hexdigest()
+        else:
+            result = source.read(limit + 1)
+            require(len(result) == before.st_size, "Incomplete metadata")
+        require(not source.read(1) and file_stamp(before) == file_stamp(os.fstat(source.fileno()))
+                == file_stamp(path.lstat()), "Artifact changed during read")
+        return result
+
+
+def checksum_bytes(dmg):
+    return f"{read_artifact(dmg, digest=True)}  {dmg.name}\n".encode("ascii")
+
+
+def verify_files(dmg, manifest, data):
+    require(manifest.name == MANIFEST_FILENAME, "Unexpected manifest filename")
+    require(read_artifact(manifest) == serialize(data), "Manifest differs from inspected artifact")
+    require(read_artifact(dmg.with_suffix(".dmg.sha256")) == checksum_bytes(dmg), "DMG checksum mismatch")
+
+
+def validate_layout(metadata, configuration):
+    require(configuration in ("Debug", "Release"), "Unknown configuration")
+    debug = configuration == "Debug"
+    expected = {"CFBundleIdentifier": "dev.quotapulse.development.app" if debug else BUNDLE_ID,
+                "CFBundleDisplayName": "QuotaMew Debug" if debug else "QuotaMew",
+                "CFBundleExecutable": "QuotaMew", "CFBundleName": "QuotaMew",
+                "CFBundlePackageType": "APPL", "LSMinimumSystemVersion": "14.0"}
+    require(metadata.get("LSUIElement") is True and all(metadata.get(k) == v for k, v in expected.items()),
+            "Invalid menu bar bundle identity")
+
+
+def binary_architectures(executable):
+    require(not executable.parent.is_symlink() and not executable.is_symlink()
+            and executable.is_file() and os.access(executable, os.X_OK), "Missing or unsafe executable")
+    arches = set(checked(["/usr/bin/lipo", "-archs", str(executable)]).split())
+    require(arches and arches <= {b"arm64", b"x86_64"}, "Unsupported architectures")
+    for arch in sorted(arches):
+        details = checked(["/usr/bin/xcrun", "vtool", "-arch", arch.decode(), "-show-build", str(executable)])
+        require(re.findall(rb"(?m)^\s*platform\s+(\S+)", details) == [b"MACOS"]
+                and re.findall(rb"(?m)^\s*minos\s+(\S+)", details) == [b"14.0"], "Unexpected Mach-O target")
+    return arches
+
+
+def signing_outputs(path):
+    # codesign --display defaults to a single architecture even on a universal binary.
+    path = Path(path)
+    executable = path / "Contents/MacOS/QuotaMew" if path.name == "QuotaMew.app" else path
+    for arch in sorted(binary_architectures(executable)):
+        yield checked(["/usr/bin/codesign", "--display", "--verbose=4", "--architecture", arch.decode(), str(path)])
+
+
+def signing_identifier(path):
+    expected = HELPER_ID if path.name == "ClaudeQuotaBridge" else BUNDLE_ID
+    for output in signing_outputs(path):
+        identifier = re.findall(rb"(?m)^Identifier=(\S+)$", output)
+        require(identifier == [expected.encode("ascii")], "Unexpected signing identifier")
+
+
+def signing_team(path, kind):
+    expected_team = os.environ.get("QUOTAMEW_EXPECTED_TEAM_ID", "")
+    require(re.fullmatch(r"[A-Z0-9]{10}", expected_team), "Expected signing team required")
+    developer_id = kind == "developer-id"
+    requirement = "-R=anchor apple generic"
+    if developer_id:
+        requirement += ' and ! (entitlement["com.apple.security.get-task-allow"] exists)'
+    checked(["/usr/bin/codesign", "--verify", "--strict", requirement, str(path)])
+    authority = b"Developer ID Application: " if developer_id else b"Apple Development: "
+    for output in signing_outputs(path):
+        team = re.findall(rb"(?m)^TeamIdentifier=([A-Z0-9]{10})$", output)
+        authorities = re.findall(rb"(?m)^Authority=(.+)$", output)
+        require(team == [expected_team.encode("ascii")] and authorities and authorities[0].startswith(authority),
+                "Missing or inconsistent signing evidence")
+        if developer_id:
+            require(re.search(rb"(?m)^CodeDirectory .*flags=0x[0-9a-fA-F]+\([^)]*\bruntime\b", output)
+                    and re.search(rb"(?m)^Timestamp=.+$", output), "Missing hardened runtime or secure timestamp")
+    return expected_team.encode("ascii")
+
+
+def inspect_bundle(app, configuration, signing_type=None):
+    require(app.name == "QuotaMew.app" and app.is_dir() and not app.is_symlink(), "Unexpected app")
+    metadata = bundle_metadata(app)
+    validate_layout(metadata, configuration)
+    main = app / "Contents/MacOS/QuotaMew"
+    helper = app / "Contents/Helpers/ClaudeQuotaBridge"
+    require(binary_architectures(main) == binary_architectures(helper), "Helper architecture mismatch")
+    checked(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)])
+    checked(["/usr/bin/codesign", "--verify", "--strict", str(helper)])
+    signing_identifier(helper)
+    if configuration == "Release":
+        signing_identifier(app)
+    if signing_type:
+        require(signing_team(app, signing_type) == signing_team(helper, signing_type), "Helper signing team mismatch")
+    return metadata
 
 
 def run_tool(args, timeout=30):
@@ -158,12 +321,13 @@ def bundle_metadata(app):
     path = app / "Contents" / "Info.plist"
     require(path.is_file() and not path.is_symlink() and not (app / "Contents").is_symlink() and path.stat().st_size <= MAX_BYTES, "Invalid or oversized bundle metadata")
     try:
-        with path.open("rb") as source:
-            metadata = plistlib.loads(source.read(MAX_BYTES + 1))
+        metadata = plistlib.loads(read_artifact(path))
     except (OSError, ValueError, OverflowError, TypeError, plistlib.InvalidFileException, ExpatError):
         raise ManifestError("Unreadable bundle metadata") from None
     require(type(metadata) is dict, "Invalid bundle metadata")
-    return {key: metadata.get(key) for key in ("CFBundleShortVersionString", "CFBundleVersion", "CFBundleIdentifier", "LSMinimumSystemVersion")}
+    keys = ("CFBundleShortVersionString", "CFBundleVersion", "CFBundleIdentifier", "LSMinimumSystemVersion",
+            "CFBundleDisplayName", "CFBundleName", "CFBundlePackageType", "CFBundleExecutable", "LSUIElement")
+    return {key: metadata[key] for key in keys if key in metadata}
 
 
 def packaged_app(mount):
@@ -215,15 +379,18 @@ def inspect_dmg(tag, channel, dmg):
     dmg = Path(dmg).absolute()
     identity(tag, channel, dmg.name)
     require(dmg.is_file() and not dmg.is_symlink(), "Candidate DMG must be a regular file")
-    before = dmg.stat()
+    before = dmg.lstat()
+    digest = read_artifact(dmg, digest=True)
     with mounted_dmg(dmg) as mount:
         app = packaged_app(mount)
         metadata = bundle_metadata(app)
         # Reject identity errors before running further security tools.
-        candidate(tag, channel, dmg.name, metadata, {"type": "unsigned", "codesignVerified": False, "notarized": False, "stapled": False})
+        preliminary = candidate(tag, channel, dmg.name, metadata, {"type": "unsigned", "codesignVerified": False, "notarized": False, "stapled": False})
+        validate_progression(preliminary, digest)
         data = candidate(tag, channel, dmg.name, metadata, inspect_signing(app, dmg))
-    after = dmg.stat()
-    require((before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) == (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns), "Candidate changed during inspection")
+        if tag != LAST_TAG:
+            inspect_bundle(app, "Release", data["signing"]["type"])
+    require(file_stamp(before) == file_stamp(dmg.lstat()), "Candidate changed during inspection")
     return data
 
 
@@ -238,7 +405,10 @@ def atomic_write(output, raw):
             target.write(raw)
             target.flush()
             os.fsync(target.fileno())
-        os.replace(temporary, output)
+        try:
+            os.link(temporary, output)
+        except FileExistsError:
+            require(read_artifact(output) == raw, "Existing manifest differs. Use a new candidate directory")
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
@@ -256,12 +426,29 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--output", type=Path)
     mode.add_argument("--dry-run", action="store_true")
+    mode.add_argument("--verify", type=Path, metavar="MANIFEST")
+    parser.add_argument("--upgrade-from", nargs=3, metavar=("TAG", "BUILD", "MACOS"))
+    parser.add_argument("--allow-previews", action="store_true")
     args = parser.parse_args(argv)
     try:
         if args.output:
             require(args.output.name == MANIFEST_FILENAME, "Output must use website manifest filename")
-        raw = serialize(inspect_dmg(args.tag, args.channel, args.dmg))
-        if args.dry_run:
+        require(not args.upgrade_from or args.verify, "Upgrade checks require --verify")
+        require(not args.allow_previews or args.upgrade_from, "Preview opt-in requires an upgrade check")
+        stamp = file_stamp(args.dmg.lstat()) if args.verify else None
+        data = inspect_dmg(args.tag, args.channel, args.dmg)
+        raw = serialize(data)
+        if args.verify:
+            verify_files(args.dmg, args.verify, data)
+            require(stamp == file_stamp(args.dmg.lstat()), "Artifact changed during verification")
+            if args.upgrade_from:
+                tag, build, macos = args.upgrade_from
+                require(re.fullmatch(r"[1-9][0-9]{0,15}", build), "Invalid installed build")
+                status = upgrade_status(data, tag, int(build), macos, args.allow_previews)
+                print(status)
+                return 0 if status == "eligible-for-review" else 2
+            print("Manifest and checksum match the inspected artifact")
+        elif args.dry_run:
             sys.stdout.buffer.write(raw)
         else:
             atomic_write(args.output, raw)

@@ -8,7 +8,16 @@ struct QuotaMewApp: App {
     @State private var runtime: AppDependencies.Runtime
 
     init() {
-        let runtime = AppDependencies.makeRuntime()
+        // The XCTest host must not migrate real preferences or reconcile system notifications.
+        let runtime: AppDependencies.Runtime
+        if AppRuntimeEnvironment.isRunningTests {
+            let name = "QuotaMewHost-\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: name)!
+            runtime = AppDependencies.makeRuntime(settingsStore: SettingsStore(defaults: defaults))
+            defaults.removePersistentDomain(forName: name)
+        } else {
+            runtime = AppDependencies.makeRuntime()
+        }
         _runtime = State(initialValue: runtime)
         applicationDelegate.configure(
             appModel: runtime.appModel,

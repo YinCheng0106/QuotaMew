@@ -1,8 +1,29 @@
+import Darwin
 import Foundation
 import XCTest
 @testable import QuotaMew
 
 final class CodexProviderTests: XCTestCase {
+    func testBoundsUntrustedIdentifiersCardinalityLabelsAndResetDates() async throws {
+        let bucket = CodexRateLimitBucket(limitId: nil, limitName: "FAKE_SECRET\nembedded",
+            primary: .init(usedPercent: 23, windowDurationMins: 300, resetsAt: 1e100), secondary: nil)
+        for keys in [[""], ["private/path"], [String(repeating: "a", count: 241)],
+                     (0...16).map { "bucket_\($0)" }] {
+            let map = Dictionary(uniqueKeysWithValues: keys.map { ($0, bucket) })
+            let provider = CodexProvider(reader: StubCodexRateLimitsReader(result: .success(
+                .init(rateLimits: nil, rateLimitsByLimitId: map))))
+            do { _ = try await provider.fetchUsage(); XCTFail("Unsafe map accepted") }
+            catch { XCTAssertEqual(error as? CodexProviderError, .noRateLimits) }
+        }
+        let provider = CodexProvider(reader: StubCodexRateLimitsReader(result: .success(
+            .init(rateLimits: bucket, rateLimitsByLimitId: nil))))
+        let snapshot = try await provider.fetchUsage()
+        let window = try XCTUnwrap(snapshot.windows.first)
+        XCTAssertNil(window.resetAt)
+        XCTAssertFalse(window.label.contains("FAKE_SECRET"))
+        XCTAssertEqual(window.usedPercentage, 23)
+    }
+
     func testObservedReserveBucketMappingKeepsProviderDataAndPresentsRegularQuotaFirst() async throws {
         // Sanitized metadata shape; all percentages/timestamps below are synthetic.
         let response = CodexRateLimitsResult(rateLimits: nil, rateLimitsByLimitId: [
@@ -359,13 +380,7 @@ final class CodexProviderTests: XCTestCase {
     }
 
     func testLiveCodexProviderWhenExplicitlyEnabled() async throws {
-        let debugBundleIdentifier = "dev.quotapulse.development.app"
-        let isEnabled = ProcessInfo.processInfo.environment["QUOTAPULSE_RUN_LIVE_CODEX_TEST"] == "1"
-            || UserDefaults.standard.bool(forKey: "runLiveCodexProviderTest")
-        guard isEnabled else {
-            throw XCTSkip("Set QUOTAPULSE_RUN_LIVE_CODEX_TEST=1 for the opt-in live provider check.")
-        }
-        XCTAssertEqual(Bundle.main.bundleIdentifier, debugBundleIdentifier)
+        try requireLiveTest("QUOTAPULSE_RUN_LIVE_CODEX_TEST")
 
         let locator = CodexExecutableLocator()
         let runtime = try XCTUnwrap(locator.locate())
@@ -375,15 +390,88 @@ final class CodexProviderTests: XCTestCase {
                 ? "legacyBundle" : "standalone")
         XCTAssertEqual(locator.diagnosticSnapshot().runtimeDetected, true)
 
-        let snapshot = try await CodexProvider().fetchUsage()
+        let client = CodexAppServerClient(locator: locator)
+        let provider = CodexProvider(reader: client, runtimeDiagnosticReader: client)
+        do {
+            let snapshot = try await provider.fetchUsage()
+            XCTAssertEqual(snapshot.providerID, .codex)
+            XCTAssertEqual(snapshot.source.kind, .codexAppServer)
+            XCTAssertFalse(snapshot.windows.isEmpty)
+            XCTAssertTrue(snapshot.windows.allSatisfy { window in
+                !window.id.isEmpty && (window.usedPercentage != nil || window.resetAt != nil)
+            })
+            let windows = snapshot.windows.map { UsageWindowPresentation(providerID: .codex, window: $0) }
+            let regular = windows.filter(\.isRegularCodex).compactMap(\.menuBarQuotaSelection)
+            let reserve = windows.contains(where: \.isReserve)
+            let version = await client.initializedVersion ?? "unknown"
+            print("Live Codex: runtimeCategory=\(category) version=\(version) handshake=true fiveHour=\(regular.contains(.fiveHour)) weekly=\(regular.contains(.weekly)) reserve=\(reserve)")
+            let state = ProviderState(providerID: .codex, status: .available, snapshot: snapshot)
+            for selection in [MenuBarQuotaSelection.fiveHour, .weekly, .lunaReserve] {
+                let presentation = MenuBarPresentation(providerStates: [state],
+                    persistedPinnedProviderRawValue: ProviderID.codex.rawValue, displayStyle: .single,
+                    quotaSelection: selection, mode: .remaining)
+                let available = snapshot.windows.contains {
+                    $0.displayUsedPercentage != nil &&
+                        UsageWindowPresentation(providerID: .codex, window: $0).menuBarQuotaSelection == selection
+                }
+                XCTAssertTrue(presentation.metrics.count == 1)
+                XCTAssertTrue((presentation.metrics.first?.usage?.percentage != nil) == available)
+                XCTAssertTrue(presentation.metrics.first?.quotaSelection == selection)
+                print("Live menu: selection=\(selection.rawValue) available=\(available)")
+            }
 
-        XCTAssertEqual(snapshot.providerID, .codex)
-        XCTAssertEqual(snapshot.source.kind, .codexAppServer)
-        XCTAssertFalse(snapshot.windows.isEmpty)
-        XCTAssertTrue(snapshot.windows.allSatisfy { window in
-            !window.id.isEmpty && (window.usedPercentage != nil || window.resetAt != nil)
-        })
-        print("Live Codex: runtimeCategory=\(category), validWindowCount=\(snapshot.windows.count)")
+            let before = RuntimeDiagnostics.shared.snapshot()
+            XCTAssertEqual(before.codexProcessIDs.count, 1)
+            let pid = try XCTUnwrap(before.codexProcessIDs.first)
+            try reportOwnedChild(pid, phase: "ready")
+            try await Task.sleep(for: .seconds(3))
+            try reportOwnedChild(pid, phase: "idle")
+            // Cancellation before admission must not send another RPC or disturb the shared child.
+            let cancelled = Task {
+                withUnsafeCurrentTask { $0?.cancel() }
+                _ = try await provider.fetchUsage()
+            }
+            do {
+                try await cancelled.value
+                XCTFail("Expected cancellation")
+            } catch is CancellationError {}
+            XCTAssertTrue(RuntimeDiagnostics.shared.snapshot().codexProcessIDs == [pid])
+            try await client.endIdleInputForTesting()
+            for _ in 0..<100 {
+                if RuntimeDiagnostics.shared.snapshot().codexProcessIDs.isEmpty { break }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            XCTAssertTrue(RuntimeDiagnostics.shared.snapshot().codexProcessIDs.isEmpty)
+            XCTAssertTrue(kill(pid, 0) == -1 && errno == ESRCH)
+            let recovered = try await provider.fetchUsage()
+            XCTAssertFalse(recovered.windows.isEmpty)
+            let after = RuntimeDiagnostics.shared.snapshot()
+            XCTAssertEqual(after.codexProcessIDs.count, 1)
+            XCTAssertFalse(after.codexProcessIDs.contains(pid))
+            XCTAssertEqual(after.codexStdoutReaderCount, 1)
+        } catch {
+            XCTFail("Live quota or recovery check failed; details suppressed")
+        }
+        await client.shutdown()
+        let closed = RuntimeDiagnostics.shared.snapshot()
+        XCTAssertTrue(closed.codexProcessIDs.isEmpty)
+        XCTAssertEqual(closed.codexStdoutReaderCount, 0)
+    }
+
+    private func reportOwnedChild(_ pid: pid_t, phase: String) throws {
+        var info = proc_taskallinfo()
+        let size = Int32(MemoryLayout.size(ofValue: info))
+        var descriptors = [proc_fdinfo](repeating: proc_fdinfo(), count: 1024)
+        guard proc_pidinfo(pid, PROC_PIDTASKALLINFO, 0, &info, size) == size,
+              info.pbsd.pbi_ppid == getpid(), info.pbsd.pbi_uid == getuid() else {
+            throw CodexAppServerError.noResponse
+        }
+        let bytes = descriptors.withUnsafeMutableBytes {
+            proc_pidinfo(pid, PROC_PIDLISTFDS, 0, $0.baseAddress, Int32($0.count))
+        }
+        let count = Int(bytes) / MemoryLayout<proc_fdinfo>.stride
+        guard count > 0, count < descriptors.count else { throw CodexAppServerError.noResponse }
+        print("Live child: phase=\(phase) rss=\(info.ptinfo.pti_resident_size) threads=\(info.ptinfo.pti_threadnum) fds=\(count)")
     }
 }
 

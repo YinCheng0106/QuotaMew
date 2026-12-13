@@ -1,5 +1,7 @@
 # QuotaMew v0.1 長時間 Runtime 驗證
 
+> **beta.2 測試範圍**　沿用下方歷史驗收紀錄。此輪只允許隔離身分。若正式版正在執行，保留原程序，不執行下方啟動正式版、暫停真實子程序或更動通知設定的舊版人工步驟。自動化只能使用受控專屬的 Debug test host 或有 PID 握手的獨立測試程式，禁止按名稱啟動、附加或終止。結果與人工清單見[整合報告](BETA_2_INTEGRATION_REPORT.md)。
+
 本文件是 QuotaMew v0.1 的人工 runtime 測試手冊。目標是找出長時間執行、反覆刷新、重連、Settings／menu lifecycle 與通知流程中的累積問題；不是用單元測試取代 soak test，也不是用單一記憶體讀數判定 memory leak。
 
 ## v0.2 Milestone C Onboarding acceptance
@@ -153,7 +155,7 @@ QuotaMew 使用同一個 app target，透過 Xcode build configuration 隔離 ma
 
 目前產物檔名與 executable 使用 `QuotaMew.app`／`QuotaMew`，test host 與操作指令也必須使用這組名稱；在 Finder、系統通知與相關 macOS 設定中，Debug 以 `QuotaMew Debug` 顯示。要驗證 Release runtime 時，務必明確使用 Release 產物的完整路徑，不要把 Debug build 複製、改名或註冊成 production app。
 
-App-hosted live tests 的 UserDefaults opt-in 也必須寫入 Debug domain：`runLiveNotificationTest` 與 `runLiveCodexProviderTest` 都使用 `dev.quotapulse.development.app`，測試後立即刪除。不要再把這些 development-only keys 寫入 `dev.quotapulse.app`。
+六個真實服務／系統通知測試僅允許 Debug host（`dev.quotapulse.development.app`）及單次測試程序明示的環境變數。不要寫入偏好設定。取得對應授權後，依各測試的 `requireLiveTest` 參數，僅為該次 `xcodebuild` 設定 `TEST_RUNNER_<旗標>=1`，並以 `-only-testing` 限制目標。未執行應列為跳過。
 
 一般 XCTest 也是 app-hosted，但 production composition root 會在 controller factory 執行前辨識 XCTest，完全略過 `StatusItemController`／`NSStatusItem` 建立。`QuotaMew.xcscheme` 因此恢復 `parallelizable = YES`；完整 suite 的 acceptance gate 是所有並行 test-host process 都建立零 status item，必要時再用 Control Center read-only log 抽查。Controller 行為由 injected fake status item／popover 的單元測試覆蓋，不靠真實 system UI。所有直接修改 `SettingsStore` 的 tests 必須繼續使用 UUID suite 並清除 domain；完整測試前後也應抽查 `presentation.menu-bar-extra.requested` 沒有改變。System-level Control Center allowance 與實際像素可見性不是普通 XCTest 的驗證項目。
 
@@ -297,11 +299,11 @@ QUOTAPULSE_DEBUG_LOG_SWIFTUI_CHANGES=1
 
 ## 4. 外部量測
 
-取得目前 QuotaMew PID：
+先由啟動者保存專用 PID，以啟動標記、可執行檔絕對路徑、bundle ID、使用者與父程序核對。每次附加前再次核對，任一項不符就停止。不得用名稱或最後出現的程序猜測。以下只列已核對過的程序。
 
 ```sh
-QUOTAMEW_PID=$(/usr/bin/pgrep -x QuotaMew | /usr/bin/tail -n 1)
-/bin/ps -p "$QUOTAMEW_PID" -o pid=,%cpu=,rss=,etime=,state=,command=
+test -n "${QUOTAMEW_PID:?Provide the verified test PID}"
+/bin/ps -p "$QUOTAMEW_PID" -o pid=,ppid=,uid=,%cpu=,rss=,etime=,state=,comm=
 ```
 
 `ps` 的 RSS 單位是 KiB。Activity Monitor 的 Memory／Real Memory 與 Debug snapshot 的 `phys_footprint` 定義不同；同一張結果表必須固定使用同一來源，不能混在同一欄比較。
@@ -500,3 +502,40 @@ Issue 至少包含：
 - Quit 後 child 是否仍存在。
 
 不得附上 provider raw stdout/stderr、prompt、conversation、session、source code、credential、token、完整私密路徑或未清理的 `lsof` output。若證據只有單點 RAM 上升，先補做相同條件的時間序列與 refresh/reconnect 後回落觀察，再分類為 regression。
+
+## 本機整合驗證（2026-12）
+
+GitHub Actions 的 [Verify macOS](../.github/workflows/verify.yml) 使用 [GitHub 提供的 Xcode 27 映像](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)和 Xcode 27.2，唯讀 checkout，不上傳產物、不連接真實提供者。網站為獨立儲存庫，交叉測試在本機明示路徑後執行。未有遠端執行紀錄前不標記 CI 通過。
+
+### 單次驗收
+
+只在已獲授權的機器上使用。先確認 `dev.quotapulse.development.app`，以全新的私人 DerivedData 執行 Debug `build-for-testing`。每次只選[報告](BETA_2_INTEGRATION_REPORT.md)中的一個測試方法和對應的環境旗標。使用相同建置參數，停用平行測試。逐一確認 xcresult 為一項通過、零跳過。只保存分類與統計，不保留私人資料、截圖或原始測試記錄。
+
+```sh
+# Run from the repository root with a private temporary directory.
+umask 077
+DD=$(mktemp -d /private/tmp/quotamew-acceptance.XXXXXXXX)
+run_tests() {
+  xcodebuild -project QuotaMew.xcodeproj -scheme QuotaMew -configuration Debug \
+    -destination "platform=macOS,arch=$(uname -m)" -derivedDataPath "$DD" \
+    -parallel-testing-enabled NO CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= "$@"
+}
+run_tests build-for-testing
+# Only after verifying the new test host and obtaining the relevant permission.
+# TEST_RUNNER_<FLAG>=1 run_tests test-without-building -only-testing:QuotaMewTests/<Suite>/<method>
+```
+
+額度測試會在健康讀取後關閉自己持有的空閒輸入管線，等候舊程序退出，再查詢一次確認恢復。Activity 視窗測試禁止把真實內容排序到螢幕前方。真實通知另需明示授權，會使用 Debug 通知中心並可能出現權限詢問。不要以偏好設定永久啟用任何測試。
+
+效能腳本在子程序回傳啟動標記並核對 UID、PPID、PID 和完整執行檔後，才放行量測。以 `bash scripts/profile-m5-activity.sh cadence` 加跑兩次相隔至少 60 秒的合成手動刷新。這不涵蓋 15 分鐘背景週期與真實 Codex 負載。
+
+### 離線整合
+
+在工作樹根目錄執行 `bash scripts/verify-local.sh`。需要完整 Xcode（含 xcresulttool 與 -enumerate-tests）、macOS、Python 3.9+。若既有網站工作區及 Bun 可用，另設 `QUOTAMEW_WEBSITE_REPO` 為絕對路徑才會執行網站契約交叉測試，否則該項明確跳過。
+
+- 獨立暫存 DerivedData，依序清理建置 Debug、執行非平行 Debug 測試、清理建置 Release。僅使用 ad hoc。結束移除這次的暫存區。自動移除測試和畫面輸出的 opt-in 環境旗標，不要求登入、設定通知或安裝 bridge。
+- 指定 `DEVELOPER_DIR` 時，腳本會透過 `TEST_RUNNER_DEVELOPER_DIR` 將同一個 Xcode 選擇傳給 XCTest，讓合成伺服器的 `/usr/bin/python3` 能找到工具鏈。測試失敗時，清理前最多列出 32 個測試識別碼和受限分類，保留 xcodebuild 結束碼。需要更細的診斷時，在本機用獨立的 `-resultBundlePath` 重跑指定案例，不上傳整份 xcresult。
+- 比對 Xcode 實際列舉的測試名稱與 xcresult，檢查重複、失敗、未執行與 7 個既定 opt-in 跳過，另檢查兩份產品、helper 及發行工具測試。此檢查不替代跨機、真實服務、下載、公證或人工輔助使用驗收。
+- 現有產物可使用 `bash scripts/verify-local.sh --check-existing <Debug DerivedData> <Release DerivedData> <完整 xcresult>`。它會重新列舉測試，不會從舊產物證明來源 commit，必須自行確認建置來源一致。僅指定小範圍測試的結果預期失敗。
+- 單獨需要畫面證據時，對非平行 Debug 測試指定 `TEST_RUNNER_QUOTAMEW_M4_RENDER_DIR` 與 `TEST_RUNNER_QUOTAMEW_SURFACE_RENDER_DIR` 的私人空目錄。只使用合成來源，分別輸出 160 張 Claude 元件、12 張原生內容區。不要將畫面或原始測試紀錄推到公開倉庫。
+- 效能另行驗證。合成 100 次重連需只指定 `CodexMultiMethodTransportTests/testBoundedSyntheticReconnectResourcesWhenExplicitlyEnabled` 和 `TEST_RUNNER_QUOTAMEW_RUN_ACTIVITY_RESOURCE_TEST=1`。Release 合成視窗流程執行 `bash scripts/profile-m5-activity.sh`。檢查回收後的洩漏時加上 `leaks`，只對該程序執行 `leaks --noContent --quiet`，僅輸出彙總。需要 Time Profiler 時加上 `"Time Profiler" <既有私人空目錄>`。只透過隔離程式寫出的 PID 就地 attach，禁止以 xctrace --launch 經 LaunchServices 依產品名稱解析。若無法附加則記錄失敗，不降低系統保護或改啟正式 App。

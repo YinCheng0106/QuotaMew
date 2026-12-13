@@ -167,6 +167,7 @@ final class QuotaMewApplicationDelegate: NSObject, NSApplicationDelegate, NSWind
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        appModel?.terminate()
         settingsSceneRoute.openActivity = nil
         activityWindowController?.teardown()
         activityWindowController = nil

@@ -12,4 +12,9 @@ extension UsageProvider {
 
 protocol ProviderStatusProvidingError: Error, Sendable {
     var providerStatus: ProviderStatus { get }
+    var runtimeAvailability: ProviderRuntimeAvailability { get }
+}
+
+extension ProviderStatusProvidingError {
+    var runtimeAvailability: ProviderRuntimeAvailability { .unknown }
 }

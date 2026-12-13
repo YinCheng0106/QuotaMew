@@ -6,9 +6,7 @@ import XCTest
 @MainActor
 final class ActivityModelLiveTests: XCTestCase {
     func testLiveProductionActivityModelWhenExplicitlyEnabled() async throws {
-        guard ProcessInfo.processInfo.environment["QUOTAMEW_RUN_LIVE_ACTIVITY_MODEL_TEST"] == "1" else {
-            throw XCTSkip("Opt-in live activity model check disabled")
-        }
+        try requireLiveTest("QUOTAMEW_RUN_LIVE_ACTIVITY_MODEL_TEST")
         let name = "M3Live-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!
         defer { defaults.removePersistentDomain(forName: name) }

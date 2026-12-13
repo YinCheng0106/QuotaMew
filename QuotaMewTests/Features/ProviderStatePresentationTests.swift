@@ -41,9 +41,9 @@ final class ProviderStatePresentationTests: XCTestCase {
         let presentation = makePresentation(providerID: .claude, status: .notConfigured)
 
         XCTAssertEqual(presentation.kind, .unavailable)
-        XCTAssertEqual(presentation.badgeLabel, "Not configured")
-        XCTAssertEqual(presentation.title, "Claude Code is not configured")
-        XCTAssertEqual(presentation.supportLabel, "Experimental")
+        XCTAssertEqual(presentation.badgeLabel, "Awaiting source")
+        XCTAssertEqual(presentation.title, "Awaiting quota source")
+        XCTAssertEqual(presentation.supportLabel, "Experimental / Unverified")
     }
 
     func testRefreshFailureWithoutCachedSnapshotShowsError() {
@@ -111,9 +111,9 @@ final class ProviderStatePresentationTests: XCTestCase {
             locale: Locale(identifier: "zh-Hant-TW")
         )
 
-        XCTAssertEqual(presentation.badgeLabel, "尚未設定")
-        XCTAssertEqual(presentation.title, "Claude Code 尚未設定")
-        XCTAssertEqual(presentation.supportLabel, "實驗性功能")
+        XCTAssertEqual(presentation.badgeLabel, "等待來源")
+        XCTAssertEqual(presentation.title, "等待額度來源")
+        XCTAssertEqual(presentation.supportLabel, "實驗性功能／尚未驗證")
     }
 
     private func makePresentation(

@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 @testable import QuotaMew
 
@@ -300,6 +301,70 @@ final class OnboardingTests: XCTestCase {
         XCTAssertEqual(counts.fetch, 0)
         XCTAssertEqual(counts.diagnostic, 1)
         XCTAssertEqual(model.diagnostics?.providers.map(\.providerID), [.codex])
+    }
+
+    func testNativeProductSurfacesUseMockDataAndIsolatedPreferences() async throws {
+        let fixture = makeFixture()
+        defer { fixture.cleanup() }
+        let app = AppDependencies.makePreviewModel()
+        await app.refresh()
+        defer { app.terminate() }
+        let notifications = TestOnboardingNotificationService()
+        let activity = ActivityModel(
+            service: ActivityService(sources: [], store: ActivitySnapshotStore(), settings: fixture.store),
+            providerID: .codex, initiallyEnabled: false)
+        let settings = SettingsModel(store: fixture.store, appModel: app, notificationService: notifications,
+                                     activityModel: activity, launchAtLoginController: TestOnboardingLaunchAtLoginController())
+        await settings.refreshDiagnostics()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 640),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let output = ProcessInfo.processInfo.environment["QUOTAMEW_SURFACE_RENDER_DIR"]
+        if let output { try FileManager.default.createDirectory(atPath: output, withIntermediateDirectories: true) }
+        let surfaces: [(String, CGSize, AnyView)] = [
+            ("dashboard", .init(width: 348, height: 500),
+             AnyView(DashboardView(model: app, usagePresentationMode: .remaining))),
+            ("settings", .init(width: 500, height: 590),
+             AnyView(SettingsView(model: settings, appModel: app, activityModel: activity, showOnboarding: {}))),
+            ("onboarding", .init(width: 600, height: 640),
+             AnyView(OnboardingView(model: settings, mode: .firstRun, skip: {}, complete: {}, close: {})))
+        ]
+        for language in ["zh-Hant-TW", "en"] {
+            for dark in [false, true] {
+                for (name, size, surface) in surfaces {
+                    let root = surface.frame(width: size.width, height: size.height)
+                        .environment(\.locale, Locale(identifier: language))
+                        .environment(\.colorScheme, dark ? .dark : .light)
+                        .background(Color(nsColor: .windowBackgroundColor))
+                    window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                    window.setContentSize(size)
+                    let controller = NSHostingController(rootView: root)
+                    let host = controller.view
+                    host.setFrameSize(size)
+                    window.contentViewController = controller
+                    // Let AppKit resolve the first toolbar/tab layout before caching.
+                    await withCheckedContinuation { continuation in
+                        DispatchQueue.main.async { continuation.resume() }
+                    }
+                    host.layoutSubtreeIfNeeded()
+                    window.displayIfNeeded()
+                    let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                    host.cacheDisplay(in: host.bounds, to: rep)
+                    XCTAssertEqual(host.bounds.size, size)
+                    XCTAssertGreaterThanOrEqual(rep.pixelsWide, Int(size.width))
+                    XCTAssertGreaterThanOrEqual(rep.pixelsHigh, Int(size.height))
+                    if let output {
+                        let filename = "\(name)-\(language)-\(dark ? "dark" : "light").png"
+                        let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+                        try png.write(to: URL(fileURLWithPath: output).appendingPathComponent(filename))
+                    }
+                    window.contentViewController = nil
+                }
+            }
+        }
+        XCTAssertEqual(notifications.authorizationRequestCount, 0)
+        XCTAssertFalse(fixture.store.isActivityEnabled(.codex))
     }
 
     private func makeFixture(

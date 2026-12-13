@@ -56,7 +56,7 @@ enum ActivityChartAxisPolicy {
         guard !points.isEmpty else { return [] }
         let spacing = period == .thirtyDays ? thirtyDayTickSpacing : minimumTickSpacing
         let preferredCount = period == .thirtyDays ? 5 : points.count
-        let capacity = max(2, Int(max(0, availableWidth) / spacing))
+        let capacity = max(2, Int(min(Double(preferredCount), max(0, availableWidth) / spacing)))
         let tickCount = min(points.count, preferredCount, capacity)
         guard tickCount > 1 else {
             return [ActivityChartAxisTick(sourceDate: points[0].sourceDate, label: compactLabel(points[0]))]
@@ -120,7 +120,7 @@ struct ActivityPresentation {
     let points: [ActivityPointPresentation]
     let insights: ActivityInsightsPresentation?
 
-    init(projection: ActivityProjection, period: ActivityPeriod, locale: Locale) {
+    init(projection: ActivityProjection, period: ActivityPeriod, locale: Locale, providerID: ProviderID = .codex) {
         self.period = period
         let value: Int64
         switch period {
@@ -140,8 +140,10 @@ struct ActivityPresentation {
             coverageText = ActivityFormatting.coverage(window.coverage, locale: locale)
             missingText = window.coverage.isComplete ? nil : ActivityFormatting.missing(window.coverage.missingDays, locale: locale)
             points = window.points.map { ActivityPointPresentation($0, locale: locale) }
-            insights = ActivityInsightsPresentation(query: period == .sevenDays
-                ? projection.sevenDayInsights : projection.thirtyDayInsights, locale: locale)
+            insights = ProviderInterfacePresentation(providerID: providerID).showsInsights
+                ? ActivityInsightsPresentation(query: period == .sevenDays
+                    ? projection.sevenDayInsights : projection.thirtyDayInsights, locale: locale)
+                : nil
         }
         metricText = ActivityFormatting.compact(value, locale: locale)
         metricAccessibilityValue = ActivityFormatting.full(value, locale: locale)

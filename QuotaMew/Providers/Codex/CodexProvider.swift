@@ -51,7 +51,10 @@ struct CodexProvider: UsageProvider, Sendable {
 
     func fetchUsage() async throws -> ProviderUsageSnapshot {
         let response = try await reader.readRateLimits()
+        // Two windows per bucket must fit the 32-entry reset state budget.
+        guard (response.rateLimitsByLimitId?.count ?? 0) <= 16 else { throw CodexProviderError.noRateLimits }
         let buckets = normalizedBuckets(from: response)
+        guard buckets.allSatisfy({ Self.isBoundedID($0.id) }) else { throw CodexProviderError.noRateLimits }
         let windows = buckets.flatMap(makeUsageWindows)
 
         guard !windows.isEmpty else {
@@ -68,6 +71,13 @@ struct CodexProvider: UsageProvider, Sendable {
                 documentationURL: URL(string: "https://learn.chatgpt.com/docs/app-server")
             )
         )
+    }
+
+    private static func isBoundedID(_ value: String) -> Bool {
+        !value.isEmpty && value.utf8.count <= 240 && value.utf8.allSatisfy {
+            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
+                || [45, 46, 95].contains($0)
+        }
     }
 
     private func normalizedBuckets(
@@ -130,13 +140,16 @@ struct CodexProvider: UsageProvider, Sendable {
         }
 
         let resetAt = window.resetsAt.flatMap { timestamp -> Date? in
-            guard timestamp.isFinite, timestamp > 0 else { return nil }
+            guard timestamp > 0, timestamp < 253_402_300_800 else { return nil } // Before year 10000.
             return Date(timeIntervalSince1970: timestamp)
         }
 
         guard usedPercent != nil || resetAt != nil else { return nil }
 
-        let displayName = bucketName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayName = bucketName.flatMap { name -> String? in
+            guard name.utf8.count <= 128, name.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+            return name.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         let prefix = displayName.flatMap { $0.isEmpty ? nil : $0 }
         let roleLabel = role == "primary"
             ? AppLocalization.string("Primary window", locale: locale)

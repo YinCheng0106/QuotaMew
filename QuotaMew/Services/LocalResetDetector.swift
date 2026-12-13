@@ -77,8 +77,10 @@ struct LocalResetDetector: Equatable, Sendable {
         var state = validState(from: originalState)
         var resets: [DetectedQuotaReset] = []
         var evaluatedKeys: Set<LocalResetDetectionState.Key> = []
+        state.entries.removeAll { $0.providerID.capabilities.support(for: .resetNotifications) != .supported }
 
         for providerState in providerStates {
+            guard providerState.providerID.capabilities.support(for: .resetNotifications) == .supported else { continue }
             guard providerState.status == .available else { continue }
             guard
                 let snapshot = providerState.snapshot,
@@ -134,8 +136,8 @@ struct LocalResetDetector: Equatable, Sendable {
                 let previous = state.entries[index]
                 guard capturedAtSecond > previous.capturedAtSecond else { continue }
 
-                let observationGap = TimeInterval(capturedAtSecond - previous.capturedAtSecond)
-                if observationGap > maximumObservationGap {
+                let gap = capturedAtSecond.subtractingReportingOverflow(previous.capturedAtSecond)
+                if gap.overflow || TimeInterval(gap.partialValue) > maximumObservationGap {
                     state.entries[index] = baselineEntry(
                         from: previous,
                         cycleIdentifier: observedCycleIdentifier,
@@ -328,14 +330,6 @@ struct LocalResetDetector: Equatable, Sendable {
     }
 
     private func normalizedInteger(_ value: Double) -> Int64? {
-        let rounded = value.rounded()
-        guard
-            rounded.isFinite,
-            rounded >= Double(Int64.min),
-            rounded <= Double(Int64.max)
-        else {
-            return nil
-        }
-        return Int64(rounded)
+        Int64(exactly: value.rounded())
     }
 }

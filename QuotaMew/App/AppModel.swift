@@ -17,7 +17,7 @@ final class AppModel {
     var activeProviderStates: [ProviderState] {
         providerStates.filter {
             enabledProviderIDs.contains($0.providerID) && $0.status != .disabled
-        }
+        }.map { $0.currentPublication(at: now()) }
     }
 
     var hasEnabledProviders: Bool {
@@ -154,7 +154,8 @@ final class AppModel {
         }
 
         if let index = providerStates.firstIndex(where: { $0.providerID == providerID }) {
-            let snapshot = providerStates[index].snapshot
+            let snapshot = providerID.capabilities.retainsUnavailableQuotaSample
+                ? providerStates[index].snapshot : nil
             providerStates[index] = isEnabled
                 ? .loading(providerID)
                 : ProviderState(providerID: providerID, status: .disabled, snapshot: snapshot)
@@ -168,7 +169,7 @@ final class AppModel {
 
     func refreshAfterProviderEnablement(_ providerID: ProviderID) {
         guard enabledProviderIDs.contains(providerID), !isTerminating else { return }
-        if refreshTask != nil {
+        if refreshTask != nil || isSleeping {
             providerIDsAwaitingRefresh.insert(providerID)
         } else {
             refreshManually()
@@ -182,10 +183,16 @@ final class AppModel {
 
     func compatibilityDiagnostics() async -> CompatibilityDiagnosticsSnapshot {
         let contexts = await refreshCoordinator.providerDiagnostics()
+        let date = now()
         return CompatibilityDiagnosticsSnapshot(
             environment: diagnosticEnvironment,
-            providerStates: providerStates,
-            providerContexts: contexts,
+            providerStates: providerStates.map { $0.currentPublication(at: date) },
+            // The runtime lookup can suspend across an enablement change.
+            providerContexts: contexts.map {
+                ProviderDiagnosticContext(providerID: $0.providerID,
+                                          isEnabled: enabledProviderIDs.contains($0.providerID),
+                                          runtime: $0.runtime)
+            },
             lastRefreshAttemptAt: lastRefreshAttemptAt
         )
     }
@@ -212,8 +219,22 @@ final class AppModel {
         #endif
     }
 
+    func systemClockDidChange() {
+        guard !isTerminating else { return }
+        let date = now()
+        let current = providerStates.map { $0.currentPublication(at: date) }
+        if current != providerStates {
+            providerStates = current
+            updateLastUpdatedAt()
+        }
+        // ContinuousClock does not follow manual changes to the wall clock.
+        guard let deadline = nextRefreshAt, scheduledRefreshTask != nil, !isSleeping else { return }
+        scheduleRefresh(after: deadline.timeIntervalSince(date))
+    }
+
     func systemDidWake() {
         guard !isTerminating else { return }
+        systemClockDidChange()
         isSleeping = false
         guard didStart else {
             start()
@@ -247,7 +268,8 @@ final class AppModel {
                     snapshot: state.snapshot
                 )
             }
-            return ProviderState.loading(state.providerID, snapshot: state.snapshot)
+            return ProviderState.loading(state.providerID, snapshot:
+                state.providerID == .claude ? nil : state.snapshot)
         }
         if providerStates != loadingStates {
             providerStates = loadingStates
@@ -259,6 +281,7 @@ final class AppModel {
         let lifecycleGenerations = providerLifecycleGenerations
         let refreshCoordinator = refreshCoordinator
         refreshTask = Task { [weak self] in
+            guard !Task.isCancelled else { return }
             let states = await refreshCoordinator.refresh(
                 eligibleProviderIDs: eligibleProviderIDs
             )
@@ -287,7 +310,7 @@ final class AppModel {
         eligibleProviderIDs: Set<ProviderID>,
         lifecycleGenerations: [ProviderID: UInt64]
     ) -> RefreshCompletion? {
-        guard generation == refreshGeneration else { return nil }
+        guard generation == refreshGeneration, !isTerminating, !Task.isCancelled else { return nil }
 
         let completedAt = now()
         lastRefreshCompletedAt = completedAt
@@ -312,11 +335,13 @@ final class AppModel {
             else {
                 return ProviderState.loading(state.providerID)
             }
-            notificationStates.append(state)
-            return state
+            let publication = state.currentPublication(at: completedAt)
+            notificationStates.append(publication)
+            return publication
         }
         let displayStates = eligibleStates.map { state in
             guard state.snapshot == nil,
+                  state.providerID.capabilities.retainsUnavailableQuotaSample,
                   let cachedSnapshot = cachedSnapshots[state.providerID]
             else {
                 return state
@@ -354,7 +379,14 @@ final class AppModel {
             cancelScheduledRefresh(clearDeadline: true)
             nextRefreshDeadline = nil
         } else {
-            nextRefreshDeadline = completedAt.addingTimeInterval(max(delay, 0))
+            let normalDeadline = completedAt.addingTimeInterval(max(delay, 0))
+            // Reuse the one application schedule to revalidate passive Claude data
+            // at expiry; no provider timer, watcher or upstream request is created.
+            let claudeDeadline = displayStates.first { $0.providerID == .claude }?.snapshot.map {
+                min($0.capturedAt.addingTimeInterval(15 * 60 + 1),
+                    $0.windows.compactMap(\.resetAt).min() ?? .distantFuture)
+            }
+            nextRefreshDeadline = min(normalDeadline, claudeDeadline ?? normalDeadline)
         }
         #if DEBUG
         RuntimeDiagnostics.shared.refreshFinished(states: states, at: completedAt)
@@ -379,6 +411,7 @@ final class AppModel {
 
         let shouldRefreshAfterCompletion = !providerIDsAwaitingRefresh
             .isDisjoint(with: enabledProviderIDs)
+        if shouldRefreshAfterCompletion && isSleeping { return }
         providerIDsAwaitingRefresh.removeAll()
         if shouldRefreshAfterCompletion {
             refreshManually()
@@ -396,7 +429,9 @@ final class AppModel {
             cancelScheduledRefresh(clearDeadline: true)
             return
         }
-        let deadline = now().addingTimeInterval(max(delay, 0))
+        // The clock may have moved backwards during sleep or notification evaluation.
+        let bound = refreshPolicy.nextRefreshDelay(consecutiveFailureCount: consecutiveFailureCount)
+        let deadline = now().addingTimeInterval(min(bound, max(delay, 0)))
         nextRefreshAt = deadline
 
         #if DEBUG
@@ -439,6 +474,11 @@ final class AppModel {
 
     private func resumeScheduleIfNeeded() {
         guard refreshTask == nil, scheduledRefreshTask == nil, !isSleeping else { return }
+        if !providerIDsAwaitingRefresh.isDisjoint(with: enabledProviderIDs) {
+            providerIDsAwaitingRefresh.removeAll()
+            requestRefresh()
+            return
+        }
 
         guard let nextRefreshAt else {
             scheduleRefresh(after: refreshPolicy.normalBackgroundInterval)
@@ -448,7 +488,7 @@ final class AppModel {
         if nextRefreshAt <= now() {
             requestRefresh()
         } else {
-            installScheduledRefresh(deadline: nextRefreshAt)
+            scheduleRefresh(after: nextRefreshAt.timeIntervalSince(now()))
         }
     }
 
@@ -465,9 +505,10 @@ final class AppModel {
         lastUpdatedAt = activeProviderStates.compactMap(\.lastUpdatedAt).max()
     }
 
-    private func terminate() {
+    func terminate() {
         guard !isTerminating else { return }
         isTerminating = true
+        refreshGeneration &+= 1
         cancelScheduledRefresh(clearDeadline: true)
         refreshTask?.cancel()
         refreshTask = nil
@@ -489,6 +530,9 @@ final class AppModel {
     }
 
     private func installLifecycleObservers() {
+        lifecycleObservers.observeApplication(name: .NSSystemClockDidChange) { [weak self] in
+            Task { @MainActor [weak self] in self?.systemClockDidChange() }
+        }
         lifecycleObservers.observeApplication(
             name: NSApplication.didBecomeActiveNotification
         ) { [weak self] in

@@ -64,8 +64,12 @@ final class SettingsModel {
         notificationAuthorizationStatus = await notificationService.authorizationStatus()
     }
 
+    var diagnosticStates: [ProviderState] { appModel.providerStates }
+
     func refreshDiagnostics() async {
-        diagnostics = await appModel.compatibilityDiagnostics()
+        let current = await appModel.compatibilityDiagnostics()
+        guard !Task.isCancelled else { return }
+        diagnostics = current
     }
 
     func copyDiagnostics() async {
@@ -124,6 +128,15 @@ final class SettingsModel {
 
     var pinnedProviderID: ProviderID? {
         pinnedProviderRawValue.flatMap(ProviderID.init(rawValue:))
+    }
+
+    var offersPinnedProviderReserve: Bool {
+        if let pinnedProviderID { return pinnedProviderID.capabilities.offers(.reserveBucket) }
+        return pinnedProviderRawValue == nil && ProviderID.allCases.contains { $0.capabilities.offers(.reserveBucket) }
+    }
+
+    func providerState(for providerID: ProviderID) -> ProviderState? {
+        appModel.providerStates.first { $0.providerID == providerID }
     }
 
     var menuBarPresentation: MenuBarPresentation {

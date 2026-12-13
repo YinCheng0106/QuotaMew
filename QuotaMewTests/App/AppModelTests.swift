@@ -81,6 +81,39 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.providerStates.first?.status, .loading)
     }
 
+    func testDiagnosticsUseCurrentEnablementAfterRuntimeLookup() async throws {
+        let gate = AppModelProviderGate()
+        let provider = GatedAppModelProvider(capturedAt: .now, gate: gate)
+        let model = AppModel(providerIDs: [.codex],
+                             refreshCoordinator: RefreshCoordinator(usageService: UsageService(providers: [provider])),
+                             notificationService: TestNotificationService(), observesLifecycle: false)
+        let lookup = Task { await model.compatibilityDiagnostics() }
+        await gate.waitForFetch()
+        model.applyProviderEligibilityChange(.codex, isEnabled: false)
+        await gate.open()
+        let snapshot = await lookup.value
+        let diagnostic = try XCTUnwrap(snapshot.providers.first)
+        XCTAssertEqual(diagnostic.availability, .disabled)
+        XCTAssertFalse(diagnostic.isEnabled)
+    }
+
+    func testTerminationFencesProviderIgnoringCancellation() async {
+        let gate = AppModelProviderGate()
+        let provider = GatedAppModelProvider(capturedAt: .now, gate: gate)
+        let notifications = TestNotificationService()
+        let model = AppModel(providerIDs: [.codex],
+                             refreshCoordinator: RefreshCoordinator(usageService: UsageService(providers: [provider])),
+                             notificationService: notifications, observesLifecycle: false)
+        let refresh = Task { await model.refresh() }
+        await gate.waitForFetch()
+        model.terminate()
+        await gate.open()
+        await refresh.value
+        XCTAssertFalse(model.isRefreshing)
+        XCTAssertNil(model.lastUpdatedAt)
+        XCTAssertEqual(notifications.evaluations, 0)
+    }
+
     func testRefreshPublishesLoadingAndUsesSnapshotCaptureTime() async {
         let capturedAt = Date(timeIntervalSince1970: 2_000_000_000)
         let gate = AppModelProviderGate()
@@ -144,6 +177,39 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.lastUpdatedAt, capturedAt)
     }
 
+    func testClaudeFailureClearsCachedSampleWithUnknownContinuity() async {
+        let provider = SuccessfulThenFailingAppModelProvider(capturedAt: .now, id: .claude)
+        let model = AppModel(providerIDs: [.claude],
+            refreshCoordinator: RefreshCoordinator(usageService: UsageService(providers: [provider])),
+            notificationService: TestNotificationService(), observesLifecycle: false)
+        await model.refresh()
+        XCTAssertNotNil(model.providerStates.first?.snapshot)
+        await model.refresh()
+        XCTAssertEqual(model.providerStates.first?.status, .failed(.refreshFailed))
+        XCTAssertNil(model.providerStates.first?.snapshot)
+    }
+
+    func testClaudeDisableAndUnavailableSourceClearSample() async {
+        for failure in [ProviderStatus.notConfigured, .failed(.refreshFailed)] {
+            let provider = SuccessfulThenFailingAppModelProvider(capturedAt: .now, id: .claude, failureStatus: failure)
+            let model = AppModel(providerIDs: [.claude],
+                refreshCoordinator: RefreshCoordinator(usageService: UsageService(providers: [provider])),
+                notificationService: TestNotificationService(), observesLifecycle: false)
+            await model.refresh()
+            await model.refresh()
+            XCTAssertEqual(model.providerStates.first?.status, failure)
+            XCTAssertNil(model.providerStates.first?.snapshot)
+        }
+        let provider = SuccessfulThenFailingAppModelProvider(capturedAt: .now, id: .claude)
+        let model = AppModel(providerIDs: [.claude],
+            refreshCoordinator: RefreshCoordinator(usageService: UsageService(providers: [provider])),
+            notificationService: TestNotificationService(), observesLifecycle: false)
+        await model.refresh()
+        model.applyProviderEligibilityChange(.claude, isEnabled: false)
+        XCTAssertEqual(model.providerStates.first?.status, .disabled)
+        XCTAssertNil(model.providerStates.first?.snapshot)
+    }
+
     #if DEBUG
     func testUserTriggeredNotificationUsesInjectedService() async {
         let notificationService = TestNotificationService()
@@ -203,6 +269,11 @@ private struct GatedAppModelProvider: UsageProvider {
     let capturedAt: Date
     let gate: AppModelProviderGate
 
+    func runtimeDiagnostic() async -> ProviderRuntimeDiagnostic {
+        await gate.fetched()
+        return .unknown
+    }
+
     func fetchUsage() async throws -> ProviderUsageSnapshot {
         await gate.fetched()
         return ProviderUsageSnapshot(
@@ -224,18 +295,21 @@ private struct FailingAppModelProvider: UsageProvider {
 }
 
 private actor SuccessfulThenFailingAppModelProvider: UsageProvider {
-    nonisolated let id = ProviderID.codex
+    nonisolated let id: ProviderID
     private let capturedAt: Date
     private var fetchCount = 0
+    private let failureStatus: ProviderStatus
 
-    init(capturedAt: Date) {
+    init(capturedAt: Date, id: ProviderID = .codex, failureStatus: ProviderStatus = .failed(.refreshFailed)) {
         self.capturedAt = capturedAt
+        self.id = id
+        self.failureStatus = failureStatus
     }
 
     func fetchUsage() async throws -> ProviderUsageSnapshot {
         fetchCount += 1
         guard fetchCount == 1 else {
-            throw AppModelProviderStatusError(providerStatus: .failed(.refreshFailed))
+            throw AppModelProviderStatusError(providerStatus: failureStatus)
         }
 
         return ProviderUsageSnapshot(
@@ -284,11 +358,12 @@ private struct AppFactoryCountingProvider: UsageProvider {
 
 @MainActor
 private final class TestNotificationService: NotificationServicing {
+    private(set) var evaluations = 0
     #if DEBUG
     private(set) var sendCount = 0
     #endif
 
-    func evaluate(_ providerStates: [ProviderState], now: Date) async {}
+    func evaluate(_ providerStates: [ProviderState], now: Date) async { evaluations += 1 }
 
     #if DEBUG
     func sendTestNotification() async throws {
