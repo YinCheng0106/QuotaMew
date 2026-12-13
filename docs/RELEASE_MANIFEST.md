@@ -72,7 +72,16 @@ Apple 對 [CFBundleShortVersionString](https://developer.apple.com/documentation
 要求三段整數；網站的 release SemVer 因而與 bundle version 分別驗證，無語意衝突。
 Stage 1 當時保留 source `0.2.0` / build `5`。Stage 2 已採用 app core
 `0.3.0` / build `6`，完整政策與候選 gates 見
-[v0.3 beta 準備紀錄](V0_3_BETA_PREPARATION.md)。該版已於 2026-10-04 發行。beta.2 選用 build 7，未發布。
+[v0.3 beta 準備紀錄](V0_3_BETA_PREPARATION.md)。該版已於 2026-10-04 發行。beta.2 已發布，build 7 已使用。
+
+## Beta.2 發布紀錄
+
+2026-12-13 已發布 [v0.3.0-beta.2 Preview](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.3.0-beta.2)，來源 `5a36b5b6a9bc355e45defcb1a6f1b2d49f4699dc`，App 0.3.0 (7)，僅 arm64。Stable 維持 v0.2.0 (5)。
+
+- [工程與人工驗收](BETA_2_INTEGRATION_REPORT.md)已完成，通知證據限隔離 Debug。
+- 已從公開網址下載 DMG、manifest v1 與校驗檔，逐位元組比對凍結檔並核對 GitHub 摘要。DMG 共 3,159,343 位元組，SHA-256 為 `07fb255ae59aed2b3a9542180b8ace57441efdd8aa31c8033592a9a1071a28aa`。分類為 `unsigned`，ad hoc 僅檢查完整性，無法驗證發布者身分，未公證且無隨附票證。[網站同步](https://github.com/YinCheng0106/QuotaMew-docs/pull/4)後已核對英、繁中正式下載頁。
+- 下載隔離後的首次啟動、安裝與升級仍延後。macOS 14 實機與長時間 Release 剖析尚未完成，閒置記憶體 50 MB 目標仍未達成。此版不支援 Intel。Claude 維持 Experimental / Unverified，未驗證實際訂閱帳號。
+- 新候選的版本與 build 必須同時遞增。僅允許以原 tag、build 和 DMG SHA-256 重驗兩個歷史預覽版。beta.1 的舊套件不含 helper，beta.2 仍須明示 ad hoc 旗標並驗證 helper。CI 可比對同版號的本機建置，不能據此重新封裝。
 
 ## CLI 與 exact-artifact flow
 
@@ -136,7 +145,7 @@ App 與 DMG 都執行 `xcrun stapler validate`。exit 0 是有效 ticket；exit 
 
 ### 維護者決策 · 2026-12-13
 
-維護者未加入付費方案，本次不購買資格、不使用私鑰或建立憑證。僅准許 **v0.3.0-beta.2 arm64 Preview** 沿用 GitHub Releases 與下載式 DMG，須明示未公證及首次開啟的風險，仍須另行核准發布。新 Stable 與其他新候選維持 Developer ID Application、預期團隊、Hardened Runtime、時間戳記、無除錯權限、Apple 公證及有效 App staple 的要求。不能將 Preview 重新命名為 Stable。
+維護者未加入付費方案，本次不購買資格、不使用私鑰或建立憑證。僅准許 **v0.3.0-beta.2 arm64 Preview** 沿用 GitHub Releases 與下載式 DMG，須明示未公證及首次開啟的風險。新 Stable 與其他新候選維持 Developer ID Application、預期團隊、Hardened Runtime、時間戳記、無除錯權限、Apple 公證及有效 App staple 的要求。不能將 Preview 重新命名為 Stable。
 
 [Xcode and Apple SDKs Agreement](https://www.apple.com/legal/sla/docs/xcode.pdf) §§2.2、2.4 允許遵守條款的 macOS 軟體在商店外散布，對開發用 provisioning profile 另有限制。[Apple 憑證用途](https://developer.apple.com/help/account/certificates/certificates-overview)將 Apple Development 列為開發測試用途，未找到可據以公開簽署本 Preview 的授權。舊版本不構成授權先例。此處的 ad hoc 是 macOS 本機完整性簽章，沒有 Apple 核准或開發者身分保證，與需註冊裝置的 Ad Hoc 方案無關。
 
@@ -147,7 +156,7 @@ App 與 helper 須同時符合 arm64、指定 ID、macOS 14.0、嚴格完整性�
 建置採全新私人 DerivedData，使用 `scripts/verify-local.sh` 的 Release 指令，在同一次 `clean build` 加上 `CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO CLANG_ENABLE_CODE_COVERAGE=NO ENABLE_CODE_COVERAGE=NO GCC_GENERATE_DEBUGGING_SYMBOLS=NO DEBUG_INFORMATION_FORMAT=`。不要使用測試產物。App 僅允許九個預期檔案，每檔上限 16 MiB，檢查本機路徑與覆蓋率資料，複製前後及唯讀掛載時重驗。
 
 ```sh
-# Only after checking the release ledger, building and inspecting the staged app.
+# Historical packaging commands only. Do not recreate the published image.
 ./script/create-dmg.sh 0.3.0-beta.2 --adhoc-preview
 python3 -B script/release_manifest.py --adhoc-preview --tag v0.3.0-beta.2 --channel preview \
   --dmg dist/QuotaMew-v0.3.0-beta.2.dmg --output dist/quotamew-release-manifest.json
@@ -234,7 +243,7 @@ Developer ID 合成 metadata 與合成 GitHub facts；包含 malformed/unknown f
 
 ## 新候選與故障復原（2026-12）
 
-本次 `v0.3.0-beta.2`，bundle core `0.3.0`、build `7`。封裝前核對可取得的發行紀錄，衝突時停止。見[候選紀錄](V0_3_BETA_2_CANDIDATE.md)。下列為一般流程，本次 Preview 依上節操作。
+本次 `v0.3.0-beta.2`，bundle core `0.3.0`、build `7`。封裝前核對可取得的發行紀錄，衝突時停止。見[候選紀錄](V0_3_BETA_2_CANDIDATE.md)。下列為一般流程，已發布的 Preview 僅可依上節使用 --verify 重驗。
 
 本機封裝在同一個 dist 目錄以非阻塞獨佔鎖核對保留檔並建立新紀錄。已有同號或更高編號，或保留檔名異常，均拒絕建立。公開 checksum 與保留紀錄採獨立 inode。驗證簽章時保留整體 strict 驗證，另以每個 Mach-O 架構分別擷取識別碼、團隊及類別證據，Developer ID 還須逐一確認 runtime 與 timestamp。簽署或公證門檻沒有放寬。
 

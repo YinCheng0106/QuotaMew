@@ -27,11 +27,13 @@ class DistributionTests(unittest.TestCase):
     def test_preview_policy_is_scoped_and_independent_of_upgrade_opt_in(self):
         data = candidate()
         data["signing"] = r.unsigned_facts()
-        origin = (r.LAST_TAG, r.LAST_BUILD, "14")
+        origin = ("v0.3.0-beta.1", 6, "14")
         self.assertEqual(r.upgrade_status(data, *origin, True), "distribution-gate-closed")
         self.assertEqual(r.upgrade_status(data, *origin, False, True), "preview-disabled")
         self.assertEqual(r.upgrade_status(data, *origin, True, True), "eligible-for-review")
-        for other in [candidate("v0.3.0"), candidate("v0.3.0-rc.1"), candidate(r.LAST_TAG, 6)]:
+        with self.assertRaises(r.ManifestError):
+            r.upgrade_status(dict(data, build=8), *origin, True, True)
+        for other in [candidate("v0.3.0"), candidate("v0.3.0-rc.1"), candidate("v0.3.0-beta.1", 6)]:
             other["signing"] = r.unsigned_facts()
             with self.assertRaises(r.ManifestError):
                 r.upgrade_status(other, *origin, True, True)
@@ -67,6 +69,7 @@ class DistributionTests(unittest.TestCase):
             (root / "Applications").symlink_to("/Applications")
             args = ("v0.3.0-beta.2", "preview", dmg)
             with patch.object(r, "mounted_dmg", return_value=nullcontext(root)), \
+                 patch.object(r, "read_artifact", return_value=r.LAST_DIGEST), \
                  patch.object(r, "check_preview_payload"), \
                  patch.object(r, "bundle_metadata", return_value=metadata()), \
                  patch.object(r, "binary_architectures", return_value={b"arm64"}), \
@@ -120,37 +123,73 @@ class DistributionTests(unittest.TestCase):
             self.assertEqual(list((root / "dist").iterdir()), [])
 
     def test_strict_packaging_requires_developer_id_and_staple(self):
-        for tag, channel in [("v0.3.0", "stable"), ("v0.3.0-beta.2", "preview")]:
-            with patch.object(r, "inspect_bundle", return_value=metadata()) as inspect, \
+        for tag, channel in [("v0.3.0", "stable"), ("v0.3.0-beta.3", "preview")]:
+            with patch.object(r, "inspect_bundle", return_value=dict(metadata(), CFBundleVersion="8")) as inspect, \
                  patch.object(r, "checked", side_effect=r.ManifestError("no staple")), \
                  self.assertRaisesRegex(r.ManifestError, "no staple"):
                 package_dmg.validate_source(Path("app"), tag, channel, f"QuotaMew-{tag}.dmg")
             inspect.assert_called_once_with(Path("app"), "Release", "developer-id")
+
+    def test_current_source_build_cannot_be_repackaged(self):
+        for tag, channel, adhoc in [("v0.3.0-beta.2", "preview", True), ("v0.3.0", "stable", False)]:
+            with patch.object(r, "inspect_bundle", return_value=metadata()), \
+                 self.assertRaisesRegex(r.ManifestError, "must advance"):
+                package_dmg.validate_source(Path("app"), tag, channel, f"QuotaMew-{tag}.dmg", adhoc)
 
     def test_channel_upgrade_and_precedence(self):
         order = ["v0.3.0-alpha", "v0.3.0-alpha.1", "v0.3.0-alpha.x", "v0.3.0-beta.2",
                  "v0.3.0-beta.10", "v0.3.0-rc.1", "v0.3.0", "v0.10.0", "v1.0.0"]
         self.assertEqual(sorted(reversed(order), key=r.version_key), order)
         data = candidate()
-        origin = (r.LAST_TAG, r.LAST_BUILD, "14")
+        origin = ("v0.3.0-beta.1", 6, "14")
         self.assertEqual(r.upgrade_status(data, *origin), "preview-disabled")
         self.assertEqual(r.upgrade_status(data, *origin, True), "eligible-for-review")
         self.assertEqual(r.upgrade_status(candidate("v0.3.0"), *origin), "eligible-for-review")
         self.assertEqual(r.upgrade_status(data, "v0.3.0", 8, "15", True), "not-newer")
-        self.assertEqual(r.upgrade_status(data, r.LAST_TAG, 6, "13.6.7", True), "incompatible-os")
+        self.assertEqual(r.upgrade_status(data, "v0.3.0-beta.1", 6, "13.6.7", True), "incompatible-os")
         data["signing"] = r.signing_facts("apple-development", 65, 65)
         self.assertEqual(r.upgrade_status(data, *origin, True), "distribution-gate-closed")
-        for args in [(r.LAST_TAG, 7, "14"), ("0.3.0", 6, "14"), (r.LAST_TAG, 6, "14x")]:
+        for args in [("v0.3.0-beta.1", 7, "14"), ("0.3.0", 6, "14"), ("v0.3.0-beta.1", 6, "14x")]:
             with self.assertRaises(r.ManifestError):
                 r.upgrade_status(data, *args, True)
 
     def test_historical_version_only_accepts_published_digest(self):
-        historical = candidate(r.LAST_TAG, 6)
-        r.validate_progression(historical, r.LAST_DIGEST)
-        for data in [historical, candidate(r.LAST_TAG), candidate(build=6)]:
-            with self.assertRaises(r.ManifestError):
-                r.validate_progression(data, "a" * 64)
-        r.validate_progression(candidate())
+        old_digest = "93ed9d7e5bce679eea8930110a49ddbd5d786095ba23c87ee194bdf67fd2b924"
+        historical = candidate("v0.3.0-beta.1", 6)
+        r.validate_progression(historical, old_digest)
+        r.validate_progression(candidate(), r.LAST_DIGEST)
+        for data in [historical, candidate(), candidate(build=6), candidate(build=8),
+                     candidate("v0.3.0-beta.3", 7), candidate("v0.3.0", 7)]:
+            for digest in [None, "a" * 64, old_digest, r.LAST_DIGEST]:
+                if (data == historical and digest == old_digest) or (data == candidate() and digest == r.LAST_DIGEST):
+                    continue
+                with self.subTest(tag=data["tag"], build=data["build"], digest=digest), self.assertRaises(r.ManifestError):
+                    r.validate_progression(data, digest)
+        r.validate_progression(candidate("v0.3.0-beta.3", 8))
+        r.validate_progression(candidate("v0.3.0", 8))
+
+    def test_only_beta_one_can_skip_embedded_helper_verification(self):
+        from contextlib import nullcontext
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(r, "mounted_dmg", side_effect=lambda _: nullcontext(Path(directory))), \
+             patch.object(r, "packaged_app", return_value=Path("app")), \
+             patch.object(r, "bundle_metadata") as info, patch.object(r, "read_artifact") as read, \
+             patch.object(r, "inspect_signing", return_value=r.signing_facts("apple-development", 65, 65)), \
+             patch.object(r, "inspect_bundle") as inspect:
+            for tag, build, digest in [r.BETA_1, ("v0.3.0-beta.3", 8, "a" * 64)]:
+                dmg = Path(directory) / f"QuotaMew-{tag}.dmg"
+                dmg.touch()
+                info.return_value = dict(metadata(), CFBundleVersion=str(build))
+                read.return_value = digest
+                if build == 6:
+                    self.assertEqual(r.inspect_dmg(tag, "preview", dmg)["signing"]["type"], "apple-development")
+                    inspect.assert_not_called()
+                else:
+                    with self.assertRaisesRegex(r.ManifestError, "Developer ID required"):
+                        r.inspect_dmg(tag, "preview", dmg)
+                    with patch.object(r, "inspect_signing", return_value=r.signing_facts("developer-id", 0, 0)):
+                        r.inspect_dmg(tag, "preview", dmg)
+                    inspect.assert_called_once_with(Path("app"), "Release", "developer-id")
 
     def test_bundle_identity_and_ad_hoc_pair(self):
         r.validate_layout(metadata(), "Release")

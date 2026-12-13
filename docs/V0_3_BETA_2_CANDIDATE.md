@@ -1,6 +1,8 @@
 # QuotaMew v0.3.0-beta.2 Preview 散布候選紀錄
 
-2026-12-13（台灣） · App 0.3.0（7） · arm64 · 未發布
+> Beta.2 已發布，詳見[發布紀錄](RELEASE_MANIFEST.md#beta2-發布紀錄)。以下保留封裝前的決策與證據。
+
+2026-12-13（台灣） · App 0.3.0（7） · arm64 · 候選階段
 
 維護者核准本次[未公證預覽版例外](RELEASE_MANIFEST.md)，無須購買會員資格，不使用 Apple Development 身分公開簽署。預定透過 GitHub Releases 提供 `QuotaMew-v0.3.0-beta.2.dmg`。散布與網站同步仍待另行核准。請使用[雙語發行說明](V0_3_BETA_2_RELEASE_NOTES.md)。
 

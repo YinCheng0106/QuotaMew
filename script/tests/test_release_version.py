@@ -7,11 +7,11 @@ import unittest
 from test_release_manifest import manifest
 
 ROOT = Path(__file__).resolve().parents[2]
-TAG = "v0.3.0-beta.1"
+TAG = "v0.3.0-beta.2"
 CORE = "0.3.0"
-BUILD = 6  # Immutable published beta.1
-DEVELOPMENT_BUILD = 7
-ARTIFACT = "QuotaMew-v0.3.0-beta.1.dmg"
+BUILD = 7
+DIGEST = "07fb255ae59aed2b3a9542180b8ace57441efdd8aa31c8033592a9a1071a28aa"
+ARTIFACT = "QuotaMew-v0.3.0-beta.2.dmg"
 
 
 class ReleaseVersionTests(unittest.TestCase):
@@ -28,12 +28,12 @@ class ReleaseVersionTests(unittest.TestCase):
         return app
 
     def test_app_source_version_and_generated_plist(self):
-        self.assertGreater(DEVELOPMENT_BUILD, BUILD)
+        self.assertEqual(manifest.LAST_DIGEST, DIGEST)
         self.assertEqual((manifest.LAST_TAG, manifest.LAST_BUILD), (TAG, BUILD))
         for configuration, (block, _) in self.app_settings().items():
             with self.subTest(configuration=configuration):
                 self.assertRegex(block, rf"MARKETING_VERSION = {re.escape(CORE)};")
-                self.assertRegex(block, rf"CURRENT_PROJECT_VERSION = {DEVELOPMENT_BUILD};")
+                self.assertRegex(block, rf"CURRENT_PROJECT_VERSION = {BUILD};")
                 self.assertIn("GENERATE_INFOPLIST_FILE = YES;", block)
                 self.assertNotIn("INFOPLIST_FILE = ", block.replace("GENERATE_INFOPLIST_FILE = YES;", ""))
 
@@ -41,15 +41,15 @@ class ReleaseVersionTests(unittest.TestCase):
         data = manifest.candidate(TAG, "preview", ARTIFACT, {
             "CFBundleShortVersionString": CORE, "CFBundleVersion": str(BUILD),
             "CFBundleIdentifier": "dev.quotapulse.app", "LSMinimumSystemVersion": "14.0",
-        }, manifest.signing_facts("apple-development", 65, 65))
-        self.assertEqual(data["version"], "0.3.0-beta.1")
+        }, manifest.unsigned_facts())
+        self.assertEqual(data["version"], "0.3.0-beta.2")
         self.assertEqual(data["build"], BUILD)
         self.assertEqual(data["channel"], "preview")
         self.assertEqual(data["artifact"]["filename"], ARTIFACT)
         self.assertEqual(manifest.MANIFEST_FILENAME, "quotamew-release-manifest.json")
 
     def test_stable_and_preview_identity_are_distinct(self):
-        self.assertEqual(manifest.identity(TAG, "preview", ARTIFACT), ("0.3.0-beta.1", CORE))
+        self.assertEqual(manifest.identity(TAG, "preview", ARTIFACT), ("0.3.0-beta.2", CORE))
         self.assertEqual(manifest.identity("v0.2.0", "stable", "QuotaMew-v0.2.0.dmg"), ("0.2.0", "0.2.0"))
         for tag, channel, filename in [(TAG, "stable", ARTIFACT), ("v0.2.0", "preview", "QuotaMew-v0.2.0.dmg")]:
             with self.assertRaises(manifest.ManifestError):
