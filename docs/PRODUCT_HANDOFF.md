@@ -1,19 +1,22 @@
 # QuotaMew 接手清單 · 2026-12-13
 
-> **後續整合**　原始結果已固定在兩個儲存庫各自的 `refs/checkpoints/beta-2/pre-integration`。從 App `review/beta-2-integration` 和網站 `review/release-snapshot-integrity` 接續。五項 Codex 唯讀測試已在隔離 Debug 身分執行。下一步及仍需授權的關卡見[beta.2 整合報告](BETA_2_INTEGRATION_REPORT.md)。下列分支與待辦是原計畫結束時的紀錄。
+> 以下 PR、HEAD、CI 與核准狀態記錄於最終驗收文件提交前。
 
-先讀[工程紀錄](PRODUCT_COMPLETION_PROGRAM.md)與[來源決策](providers/2026-12-revalidation.md)。保持現有 stable v0.2.0 (5) 和 preview v0.3.0-beta.1 (6)。開發版 0.3.0 (7) 未封裝、未發布。僅建議在真實驗收後準備以 Codex 可靠性為主的內部候選，暫不發布 1.0。
+**QUOTAMEW BETA.2 PRODUCT ACCEPTED — READY FOR MERGE APPROVAL**
 
-## 位置與整合
+[App PR #2](https://github.com/YinCheng0106/QuotaMew/pull/2) 仍為 Draft。分支 `review/beta-2-integration`，HEAD `520851985fdd952b4db38b0bb172986430d3d75c`，[Verify macOS #4](https://github.com/YinCheng0106/QuotaMew/actions/runs/49027314600) 成功。[網站 PR #2](https://github.com/YinCheng0106/QuotaMew-docs/pull/2) 已合併於 `6ddc9d632f10010dd157a5c700afe6d7c0553428`，無須再操作網站。開發版維持 0.3.0 (7)，未發布。
 
-- App 原工作樹 `feat/claude-provider-foundation`，實作及驗證腳本截至 `ee20f65b73ed7089e2fabc201acbc440b2b12a43`，後續為報告。遠端同名分支 `1457f6b2e14fd58e75acb74de5858d54d559f3ae`。原本未推的四筆如下。
-  - `36fbe90b057be1a9184c41f80477f87332d9b313` M3
-  - `235e542f8fa44ffcbd178d0ffdf4ffc6f5d773f3` M2B／M3 紀錄
-  - `9c760365c4b40ba96225a6d7e604a5cd3bdc106c` M4
-  - `d58fc5ce50a75643cafc0e9a6ade28b1395aa1ca` 本輪起點
-- App main `924df240b0311bb82c261692beae18204d8b94f7` 已合併 [PR #1](https://github.com/YinCheng0106/QuotaMew/pull/1)。網站 main `830e8e7a964255da142a1bbc749e002ddb5ddf8e` 已合併[網站 PR #1](https://github.com/YinCheng0106/QuotaMew-docs/pull/1)。兩邊均無開啟的 PR。本輪沒有推送或新增 PR，尚無對應 URL。App Actions 0 runs。網站最近三次 [47898399014](https://github.com/YinCheng0106/QuotaMew-docs/actions/runs/47898399014)、[46490584839](https://github.com/YinCheng0106/QuotaMew-docs/actions/runs/46490584839)、[45233267010](https://github.com/YinCheng0106/QuotaMew-docs/actions/runs/45233267010) 都是遠端 main 成功，未涵蓋本機變更。
-- 網站原工作樹 `codex/release-snapshot-integrity`，提交 `78a5ca441b22ce64bc75983f57cafb133753b69f` 與 `307c976728564fb440ade813594d20e797fa1d37`。禁止推送 codex/ 分支。經授權後再選用非 codex/ 的一般分支送審，勿部署。
-- 重新檢查 `git status -sb`、`git ls-remote --heads origin` 和 `git log --oneline main..HEAD`。保留舊分支與本機產物。需另取得對外推送、開 PR 授權。建議 Draft 分別審查原 Claude 基礎與 UI、程序／刷新／通知、分析研究、散布工具、網站。現有歷史是線性提交，含跨項目修改，拆分前應逐筆核對依賴，勿直接 cherry-pick 整串到 main。無自動合併。
+## 人工驗收已完成
+
+[整合報告第 8 節](BETA_2_INTEGRATION_REPORT.md) 已記錄使用者確認通過的 VoiceOver 順序與數值／缺值、鍵盤焦點、窄窗捲動、設定三分頁、淺深色、自然睡眠喚醒、離線恢復與資料自然過期。另有 7 項隔離生命週期測試通過。沿用前次使用者確認看到的 Debug 通知橫幅，不重送。
+
+使用者最終確認以下三組均通過。
+
+- [x] 基本操作　滑鼠左右鍵、Provider Pin、Single／Overview、Remaining／Used、更新及退出。
+- [x] 介面與狀態　英文與繁中、高對比、Onboarding、Activity／Insights 的等待及不可用狀態。
+- [x] 快捷鍵與無障礙　⌘R、Esc、焦點返回、VoiceOver 控制項名稱與停用原因。
+
+產品驗收已完成，下一步為另行取得合併核准。若 HEAD 變更，須重新核對差異與 CI。保留[工程紀錄](PRODUCT_COMPLETION_PROGRAM.md)與[來源決策](providers/2026-12-revalidation.md)供追溯。
 
 ## 送審定位
 
@@ -31,10 +34,9 @@
 3. 由使用者正常操作觸發事件。只記錄通過與否及版本，對照官方顯示的各視窗比例、僅重設、缺欄、時間單位、過期、停用與重新啟用。核對既有 renderer 顯示和退出行為、快照只有白名單欄位、未產生 Claude 通知。不得保留原始事件、帳號、命令、工作區或真實畫面。
 4. 比對目前設定仍與已套用內容一致才復原，遇到衝突停止。驗證原狀態列恢復，僅清除此次獲准建立的資料。記下可重現結論及差異。未完成前維持 Experimental / Unverified，通過後仍須獨立評估支援層級與通知資格。
 
-## 其他關卡
+## 獨立延後驗證（均未放行）
 
-- 以 `QUOTAMEW_WEBSITE_REPO="$PWD/../quotapulse-docs" bash scripts/verify-local.sh` 重驗。既有證據為 626 passed、7 opt-in skipped、0 failed，另有 100 次合成重連、28 項 Python、166 項網站、172 張合成內容畫面。使用 [Runtime Testing](RUNTIME_TESTING.md) 重建，不依賴暫存目錄。
-- 經授權才分開執行 Codex 額度、Activity 四層與真實通知。測同連線換帳號後手動刷新、來源修訂、離線、睡眠喚醒及通知實際送達。舊正式 App 曾因工具解析被意外另開，詳見工程紀錄。剖析僅可附加已驗證的隔離 PID。
-- 人工驗收需可操作的 Mac。核對左右鍵選單、釘選、窄版捲動、設定三分頁、首次使用鍵盤焦點、⌘R、VoiceOver 順序與日期缺口。另測 macOS 14、Intel 與長時間 Release。隔離流程空閒 RSS 高於 50 MB。Allocations attach 失敗，勿用短測或零洩漏摘要替代長測。
+- Claude M2B 依上節另行授權。自然切換帳號須等待使用者自行切換，再手動刷新並核對 Activity 整批取代與停用清除。勿為驗收登入或登出。
+- Intel 硬體、macOS 14 硬體、長時間 Release 剖析仍待驗證。先前隔離流程空閒 RSS 高於 50 MB，Allocations 附加失敗，短測不能證明長期表現。
 - [發行程序](RELEASE_MANIFEST.md)列出身分、編號、失敗復原與套件驗證。需授權的 Developer ID、團隊與公證設定，並另取得上傳、發布與部署許可。不得覆蓋舊 tag、asset 或重用已保留的 build。完成 Developer ID 簽署、下載隔離與實際升級驗收前維持公開散布關閉。
 - 不重做已否決的歷史、runway、推測週期或 Gemini 探測。僅在出現可驗證帳號與週期連續性，或正式免提示詞契約時重開研究。

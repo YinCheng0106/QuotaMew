@@ -1,8 +1,12 @@
 # QuotaMew v0.3.0-beta.2 本機整合與候選驗收
 
-2026-12-13（Asia/Taipei）　**QUOTAMEW BETA.2 INTEGRATION COMPLETE — MANUAL OR EXTERNAL GATES REMAIN**
+> 以下 PR、HEAD、CI 與核准狀態記錄於最終驗收文件提交前。合併須以文件提交後的 HEAD 重新查核 CI。
 
-**決策**　可送內部程式碼審查。建議下一次預覽使用 `v0.3.0-beta.2`，App 版本 `0.3.0`、build `7`。目前沒有新的 DMG、manifest、tag、PR 或部署。公開散布仍關閉。
+2026-12-13（Asia/Taipei）　**QUOTAMEW BETA.2 PRODUCT ACCEPTED — READY FOR MERGE APPROVAL**
+
+**決策**　[App PR #2](https://github.com/YinCheng0106/QuotaMew/pull/2) 目前為 Draft，產品驗收完成，可送請核准合併。遠端 HEAD 與本機同為 `520851985fdd952b4db38b0bb172986430d3d75c`。[Verify macOS #4](https://github.com/YinCheng0106/QuotaMew/actions/runs/49027314600) 的 deterministic 工作成功。第 8 節的七組人工驗收均已通過。未發現需修正的產品缺陷。
+
+[網站 PR #2](https://github.com/YinCheng0106/QuotaMew-docs/pull/2) 已合併於 `6ddc9d632f10010dd157a5c700afe6d7c0553428`。網站無待辦。App 維持 0.3.0 (7)，公開散布仍關閉。以下第 1 至 7 節保留各階段當時的工程證據，PR 與 CI 現況以上述查核為準。
 
 ## 1　來源與保存
 
@@ -70,7 +74,7 @@ website main 830e8e7 → 78a5ca4 → 307c976 → 0ff197b   [independent review]
 |`ActivityModelLiveTests/testLiveProductionActivityModelWhenExplicitlyEnabled` · `QUOTAMEW_RUN_LIVE_ACTIVITY_MODEL_TEST`|通過，2.300 s。啟用本身無讀取。以最新回報日為基準，7/30 天的回報日與缺日加總等於預期天數，投影可重算，停用清除。|
 |`ActivityWindowLiveTests/testLiveProductionWindowWhenExplicitlyEnabled` · `QUOTAMEW_RUN_LIVE_ACTIVITY_WINDOW_TEST`|通過，7.968 s。離屏控制器驗證期間、手動刷新、重開、失效和關閉。真實內容不顯示，不作視覺證據。|
 |`CodexMultiMethodTransportTests/testBoundedSyntheticReconnectResourcesWhenExplicitlyEnabled` · `QUOTAMEW_RUN_ACTIVITY_RESOURCE_TEST`|通過，最後 11.825 s。100 次均為合成重連，詳見第 6 節。|
-|`NotificationServiceTests/testLiveDevelopmentNotificationWhenExplicitlyEnabled` · `QUOTAPULSE_RUN_LIVE_NOTIFICATION_TEST`|**未執行**。沒有可見傳送授權。未變更正式或 Debug 通知權限與偏好。|
+|`NotificationServiceTests/testLiveDevelopmentNotificationWhenExplicitlyEnabled` · `QUOTAPULSE_RUN_LIVE_NOTIFICATION_TEST`|**前次單次驗收通過**。隔離 Debug XCTest 通過，系統記錄送達與清理，使用者確認看到橫幅。本輪未重送。|
 
 四個 Activity 案例使用 `30b2ccd` 的產品程式碼與隨後收錄於 `67a58d4` 的離屏測試調整。後續產品差異只有 `0caef78` 的延遲回收處理。最後在 `6f56dc4` 重建測試主機後複跑額度、合成重連與兩項回收案例。未對實際提供者做壓力測試。
 
@@ -80,12 +84,7 @@ website main 830e8e7 → 78a5ca4 → 307c976 → 0ff197b   [independent review]
 
 離線檢查涵蓋接近重設門檻、重設完成、過期、權限拒絕與失敗、重啟去重、偏好變更、時鐘跳動、睡眠喚醒及清除待送項目。Claude 通知強制關閉。測試使用注入的時間與通知中心，系統時鐘未動。
 
-唯一待授權的通知操作如下。先依[單次驗收](RUNTIME_TESTING.md)確認全新 Debug 主機，僅於另獲同意可出現權限提示和橫幅後執行。人工核對約五秒後的橫幅，測試在六秒後讀取已送達集合並清理測試項目。請勿在該檢查前自行清除通知。
-
-```sh
-TEST_RUNNER_QUOTAPULSE_RUN_LIVE_NOTIFICATION_TEST=1 run_tests test-without-building \
-  -only-testing:QuotaMewTests/NotificationServiceTests/testLiveDevelopmentNotificationWhenExplicitlyEnabled
-```
+前次通知證據僅適用於該次 Debug 測試。正式版通知偏好與權限未變，Claude 通知未啟用。
 
 ## 5　原生產品驗收
 
@@ -155,61 +154,29 @@ env -u GH_TOKEN -u GITHUB_TOKEN bun --no-env-file scripts/release-sync.ts --chec
 
 **公開散布仍未放行。** 沿用[發行驗證規則](RELEASE_MANIFEST.md)。ad hoc 僅供內部功能驗收，Apple Development 仍限受控測試。公開版需另有授權與 Developer ID Application，實際驗證主程式、helper 和 DMG 的身分、完整性及適用的公證與 staple，依 [Apple 公證流程](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)驗收。需核對最終 DMG 雜湊、manifest 與網站契約，再以乾淨環境的實際隔離下載驗證 Gatekeeper、首次啟動與升級。本次沒有匯出金鑰、上傳、送公證、繞過保護或變更任何現有資產。
 
-### 一份人工驗收清單
+### 人工驗收與證據範圍
 
-1. 在專用測試環境核對執行檔、bundle、PID、啟動標記與擁有者。以實體滑鼠驗收左鍵 Dashboard、右鍵選單、釘選、Single / Overview、Remaining / Used、更新與離開。缺少 5-hour 或 Reserve 的來源保持不可用，日後僅在自然具備條件的帳號複驗。
-2. 英文和繁中交叉淺色與深色、窄窗與高對比，操作 Settings、引導、Activity、Insights 及等待來源、陳舊、不可用狀態。用鍵盤和真人 VoiceOver 核對焦點進出與返回、朗讀順序、名稱、數值、缺值與停用原因、捲動到底、⌘R、Esc。自動化檢查不代替人工聽讀。
-3. 自然休眠喚醒、離線再連線，確認刷新合併、過期內容和程序退出。若使用者自行在 Codex 完成自然帳號切換，回到已啟用的 Activity 手動 ⌘R，核對新結果整批取代舊結果、停用後清除。不要為此測試執行登入或登出。實際橫幅僅依第 4 節單次授權程序。
-4. 用合格硬體補 Intel、macOS 14 下限、長時間背景與可附加 Allocations 的專用機驗收。另在已授權的散布環境測試由 stable (5)、preview (6) 升級後的偏好、引導、通知去重與相容識別碼。Claude M2B 不在本版承諾內。
+使用者先前確認下列四組 Debug 驗收全數通過。沒有回報失敗。
 
-## 9　本機交接與授權後的兩個 Draft PR
+|已通過|使用者確認範圍|
+|---|---|
+|VoiceOver|朗讀順序、數值與缺值|
+|操作與版面|鍵盤焦點、窄視窗捲動、設定三分頁|
+|外觀|淺色與深色|
+|生命週期|自然睡眠喚醒、離線後恢復、資料自然過期|
 
-App 最終分支 `review/beta-2-integration` 比 main 多 41 筆，105 個差異檔。末筆為僅新增本報告的 `docs(acceptance): record beta 2 integration evidence and remaining gates`，父提交為第 7 節完整驗收基準。以 `git rev-parse refs/heads/review/beta-2-integration` 取得包含本文的提交，避免在文件內嵌入自身雜湊。網站最終提交、原分支與兩份保存參照見第 1 節。兩庫交接時工作樹乾淨，無新增 stash、工作樹、遠端分支或 PR。
+前次隔離 Debug XCTest 共 7 項通過、0 失敗、0 跳過。`RefreshLifecycleTests` 六項驗證重複喚醒僅保留一個排程、睡眠期間重新啟用後只刷新一次、失敗退避與恢復、開啟選單時遵守退避、背景刷新保留過期快照及避免重複讀取。`ProviderStatePresentationTests` 一項驗證刷新失敗時顯示過期快取。測試使用替身，沒有切換系統網路、強制睡眠或發送通知。
 
-已檢查 main 至送審分支的檔名、內容與新增提交。App 命中的六處信箱字串均為測試用保留網域。原已在遠端功能分支的 `e8e0152` 內含舊本機路徑，最終差異已移除，未改寫已公開物件。網站無命中。未發現新增私人提供者資料、設定備份、金鑰、真實 payload、測試產物或原始診斷。送出前仍需核對當下的完整差異與 GitHub 目標。
+前次桌面自動化已操作左右鍵、釘選、顯示模式、手動刷新、⌘R、引導、Activity 與 Insights，並確認退出後子程序回收。曾在啟動腳本下間歇連線失敗，直接啟動後可取得 Codex 額度，原因未確定。未將來源缺少 5-hour 或 Reserve 視為產品缺陷。
 
-**以下命令沒有執行。** 只有在另獲遠端推送及建立 PR 的明示授權、重新審閱差異且兩端狀態未變時，才在各自儲存庫根目錄執行相應區塊。任一檢查失敗即停止。只建草稿，不合併或部署。
+### 最終人工驗收
 
-### App · 一條有相依性的審查分支
+使用者另行明確確認以下三組均通過。本次沿用既有測試與通知證據，未重跑或重送。
 
-```sh
-(
-  set -eu
-  branch=review/beta-2-integration
-  test "$(git branch --show-current)" = "$branch"
-  test -z "$(git status --porcelain)"
-  test "$(git rev-parse HEAD^)" = 6f56dc4b6179b6920c9d5fd7795e26b2cd0f2470
-  test "$(git diff --name-only HEAD^ HEAD)" = docs/BETA_2_INTEGRATION_REPORT.md
-  test "$(git rev-parse main)" = 924df240b0311bb82c261692beae18204d8b94f7
-  test "$(git remote get-url origin)" = https://github.com/YinCheng0106/QuotaMew.git
-  refs=$(git ls-remote --heads origin refs/heads/main "refs/heads/$branch")
-  test "$refs" = "$(printf '%s\trefs/heads/main' "$(git rev-parse main)")"
-  git diff --check main HEAD
-  git -c push.followTags=false push -u origin "refs/heads/$branch:refs/heads/$branch"
-  gh pr create --repo YinCheng0106/QuotaMew --draft --base main --head "$branch" \
-    --title 'fix(app): integrate Codex lifecycle and beta 2 validation' \
-    --body 'Review shared provider lifecycle, Account Activity, notification fixes, the passive experimental Claude foundation and local release checks. See docs/BETA_2_INTEGRATION_REPORT.md for evidence and remaining gates. No publication.'
-)
-```
+- [x] 基本操作　滑鼠左右鍵、Provider Pin、Single／Overview、Remaining／Used、更新及退出。
+- [x] 介面與狀態　英文與繁中、高對比、Onboarding、Activity／Insights 的等待及不可用狀態。
+- [x] 快捷鍵與無障礙　⌘R、Esc、焦點返回、VoiceOver 控制項名稱與停用原因。
 
-### 網站 · 獨立審查發行快照完整性
+### 獨立延後驗證
 
-```sh
-(
-  set -eu
-  branch=review/release-snapshot-integrity
-  test "$(git branch --show-current)" = "$branch"
-  test -z "$(git status --porcelain)"
-  test "$(git rev-parse HEAD)" = 0ff197bbfd94c187f84990fc6c01068a7eb6313c
-  test "$(git rev-parse main)" = 830e8e7a964255da142a1bbc749e002ddb5ddf8e
-  test "$(git remote get-url origin)" = https://github.com/YinCheng0106/QuotaMew-docs.git
-  refs=$(git ls-remote --heads origin refs/heads/main "refs/heads/$branch")
-  test "$refs" = "$(printf '%s\trefs/heads/main' "$(git rev-parse main)")"
-  git diff --check main HEAD
-  git diff --exit-code main HEAD -- src/data/releases
-  git -c push.followTags=false push -u origin "refs/heads/$branch:refs/heads/$branch"
-  gh pr create --repo YinCheng0106/QuotaMew-docs --draft --base main --head "$branch" \
-    --title 'fix(releases): preserve release snapshot integrity across promotions' \
-    --body 'Review manifest integrity, channel and build progression, and sync failure handling. Published snapshots remain unchanged. No production deployment.'
-)
-```
+Claude M2B 實機驗收、Intel 硬體、macOS 14 硬體、長時間 Release 剖析、自然切換帳號、Developer ID 簽署、公證、散布與升級驗收均未列為通過，與一般程式碼整合分開追蹤。詳見[接手清單](PRODUCT_HANDOFF.md)。
