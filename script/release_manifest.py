@@ -97,9 +97,10 @@ def serialize(data):
     return raw
 
 
-LAST_TAG = "v0.3.0-beta.1"
-LAST_BUILD = 6
-LAST_DIGEST = "93ed9d7e5bce679eea8930110a49ddbd5d786095ba23c87ee194bdf67fd2b924"
+# Permanent artifact identities. Advancing the baseline must not move signing exceptions.
+BETA_1 = ("v0.3.0-beta.1", 6, "93ed9d7e5bce679eea8930110a49ddbd5d786095ba23c87ee194bdf67fd2b924")
+BETA_2 = ("v0.3.0-beta.2", 7, "07fb255ae59aed2b3a9542180b8ace57441efdd8aa31c8033592a9a1071a28aa")
+LAST_TAG, LAST_BUILD, LAST_DIGEST = BETA_2
 MAX_DMG_BYTES = 512 * 1024 * 1024
 
 
@@ -116,15 +117,15 @@ def version_key(tag):
 
 def validate_progression(data, digest=None):
     validate_manifest(data)
-    if digest == LAST_DIGEST and data["tag"] == LAST_TAG and data["build"] == LAST_BUILD:
-        return  # Exact published beta only. It predates the embedded helper.
+    if (data["tag"], data["build"], digest) in (BETA_1, BETA_2):
+        return
     require(version_key(data["tag"]) > version_key(LAST_TAG) and data["build"] > LAST_BUILD,
             "Candidate must advance the published version and build")
 
 
 def check_policy(tag, channel, adhoc_preview):
     if adhoc_preview:
-        require(channel == "preview" and tag == "v0.3.0-beta.2",
+        require(channel == "preview" and tag == BETA_2[0],
                 "Ad hoc exception requires the approved beta.2 Preview")
 
 
@@ -137,6 +138,8 @@ def upgrade_status(data, installed_tag, installed_build, macos, previews=False, 
     """Offline comparison for an already inspected artifact. No fetching or installation."""
     validate_manifest(data)
     check_policy(data["tag"], data["channel"], adhoc_preview)
+    if adhoc_preview:
+        require(data["build"] == BETA_2[1], "Unexpected ad hoc Preview build")
     require(type(installed_build) is int and 0 < installed_build <= MAX_SAFE_INTEGER, "Invalid installed build")
     installed = version_key(installed_tag)
     require(isinstance(macos, str) and re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,3}){0,2}", macos), "Invalid OS")
@@ -445,7 +448,9 @@ def inspect_dmg(tag, channel, dmg, adhoc_preview=False):
         # Reject identity errors before running further security tools.
         preliminary = candidate(tag, channel, dmg.name, metadata, unsigned_facts())
         validate_progression(preliminary, digest)
+        artifact = (tag, preliminary["build"], digest)
         if adhoc_preview:
+            require(artifact == BETA_2, "Expected published beta.2 artifact")
             inspect_bundle(app, "Release", "adhoc-preview")
             for path in (app, dmg):
                 status, _ = run_tool(["/usr/bin/xcrun", "stapler", "validate", str(path)])
@@ -453,7 +458,11 @@ def inspect_dmg(tag, channel, dmg, adhoc_preview=False):
             data = preliminary
         else:
             data = candidate(tag, channel, dmg.name, metadata, inspect_signing(app, dmg))
-            if tag != LAST_TAG:
+            if artifact == BETA_1:
+                # Only this historical image predates the embedded helper.
+                require(data["signing"] == signing_facts("apple-development", 65, 65),
+                        "Expected historical Apple Development signature")
+            else:
                 require(data["signing"]["type"] == "developer-id", "Developer ID required")
                 inspect_bundle(app, "Release", "developer-id")
     require(file_stamp(before) == file_stamp(dmg.lstat()), "Candidate changed during inspection")

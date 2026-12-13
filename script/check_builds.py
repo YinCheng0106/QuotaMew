@@ -15,7 +15,10 @@ def check(debug, production):
     tag = "v" + metadata["CFBundleShortVersionString"]
     unsigned = dict(type="unsigned", codesignVerified=False, notarized=False, stapled=False)
     data = release.candidate(tag, "stable", f"QuotaMew-{tag}.dmg", metadata, unsigned)
-    release.validate_progression(data)
+    # CI compares source builds, which carry no prerelease suffix or DMG digest.
+    # Packaging still requires strict progression even for this source pair.
+    if (tag, data["build"]) != (release.LAST_TAG.split("-")[0], release.LAST_BUILD):
+        release.validate_progression(data)
 
 
 if __name__ == "__main__":
