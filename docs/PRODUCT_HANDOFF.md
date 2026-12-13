@@ -1,6 +1,6 @@
 # QuotaMew 接手清單 · 2026-12-13
 
-> 以下 PR、HEAD、CI 與核准狀態記錄於最終驗收文件提交前。
+> 更新：App PR #2 已合併至 `287c54c`，[合併後 CI](https://github.com/YinCheng0106/QuotaMew/actions/runs/49072808767) 通過。請依[候選紀錄](V0_3_BETA_2_CANDIDATE.md)及[發行程序](RELEASE_MANIFEST.md)準備本次唯一的 ad hoc Preview 例外，另取發布核准。下文保留合併前交接與當時的散布政策。
 
 **QUOTAMEW BETA.2 PRODUCT ACCEPTED — READY FOR MERGE APPROVAL**
 

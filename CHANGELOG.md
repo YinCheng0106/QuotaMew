@@ -6,13 +6,16 @@ QuotaMew was previously known as QuotaPulse. Historical release entries retain t
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [Unreleased] — v0.3.0-beta.2 Preview candidate (build 7)
 
-- Add coverage-aware Codex Activity Insights on main, beyond the published beta.1.
+- Add Activity Insights to opt-in Codex Account Activity. Distinguish missing days from reported zeros and compare periods only with sufficient coverage.
+- Refresh Account Activity over the shared Codex connection and clear invalidated snapshots. Keep activity in memory.
 - Require a successful Codex initialization before quota reads and handle broken input pipes and stalled shutdown.
 - Bound refresh delays after clock rollback and keep reset reminders current across preference changes.
+- Reject invalid timestamps and numeric input, limit diagnostic details and clarify unavailable controls in the native interface.
 - Check local build reservations, signing evidence on each architecture and the full deterministic test inventory.
 - Keep Claude Code experimental with a passive helper and no automatic installation or reset notifications.
+- Limit the explicit ad hoc exception to this Apple silicon Preview. No Developer ID, Apple notarization or stapled ticket. macOS may block first launch. See the [bilingual notes and installation warnings](docs/V0_3_BETA_2_RELEASE_NOTES.md).
 
 ## [0.3.0-beta.1] - 2026-10-04
 

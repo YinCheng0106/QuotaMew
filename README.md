@@ -165,7 +165,7 @@ The Dashboard, VoiceOver labels and notifications use **5-hour** and **Weekly** 
 
 Left-click toggles Dashboard. Right-click opens the native menu for refresh, settings and quit. The Account Activity preview adds **Account Activity…** to this menu.
 
-Activity Insights has merged into main and is not included in the public preview. The [beta.2 integration report](docs/BETA_2_INTEGRATION_REPORT.md) covers the proposed reliability changes and experimental Claude foundation under local review. Quota history, pacing, predictions, additional providers and automatic updates remain outside this preview. See the [roadmap](ROADMAP.md).
+The [beta.2 changes](docs/BETA_2_INTEGRATION_REPORT.md) have merged into main. The [unpublished Preview candidate](docs/V0_3_BETA_2_RELEASE_NOTES.md) includes Activity Insights, reliability fixes and the experimental Claude foundation. Its arm64 app uses ad hoc signing for integrity only, with no Developer ID or notarization. macOS may block first launch. New Stable releases still require Developer ID and notarization. See the [distribution policy](docs/RELEASE_MANIFEST.md) and [roadmap](ROADMAP.md).
 
 ## Contributing
 

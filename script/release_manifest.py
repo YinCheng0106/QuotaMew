@@ -122,9 +122,21 @@ def validate_progression(data, digest=None):
             "Candidate must advance the published version and build")
 
 
-def upgrade_status(data, installed_tag, installed_build, macos, previews=False):
+def check_policy(tag, channel, adhoc_preview):
+    if adhoc_preview:
+        require(channel == "preview" and tag == "v0.3.0-beta.2",
+                "Ad hoc exception requires the approved beta.2 Preview")
+
+
+def unsigned_facts():
+    # Manifest v1 cannot attest an identity for a local integrity signature.
+    return dict(type="unsigned", codesignVerified=False, notarized=False, stapled=False)
+
+
+def upgrade_status(data, installed_tag, installed_build, macos, previews=False, adhoc_preview=False):
     """Offline comparison for an already inspected artifact. No fetching or installation."""
     validate_manifest(data)
+    check_policy(data["tag"], data["channel"], adhoc_preview)
     require(type(installed_build) is int and 0 < installed_build <= MAX_SAFE_INTEGER, "Invalid installed build")
     installed = version_key(installed_tag)
     require(isinstance(macos, str) and re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,3}){0,2}", macos), "Invalid OS")
@@ -140,7 +152,8 @@ def upgrade_status(data, installed_tag, installed_build, macos, previews=False):
 
     if os_key(macos) < os_key(data["minimumMacOS"]):
         return "incompatible-os"
-    if data["signing"] != signing_facts("developer-id", 0, 0):
+    expected = unsigned_facts() if adhoc_preview else signing_facts("developer-id", 0, 0)
+    if data["signing"] != expected:
         return "distribution-gate-closed"
     return "eligible-for-review"
 
@@ -221,6 +234,7 @@ def signing_identifier(path):
 
 
 def signing_team(path, kind):
+    require(kind in ("developer-id", "apple-development"), "Unsupported signing identity")
     expected_team = os.environ.get("QUOTAMEW_EXPECTED_TEAM_ID", "")
     require(re.fullmatch(r"[A-Z0-9]{10}", expected_team), "Expected signing team required")
     developer_id = kind == "developer-id"
@@ -240,19 +254,62 @@ def signing_team(path, kind):
     return expected_team.encode("ascii")
 
 
+def check_preview_payload(app):
+    """The approved beta has no profiles, snapshots, plug-ins or additional resources."""
+    expected = {"Info.plist", "PkgInfo", "MacOS/QuotaMew", "Helpers/ClaudeQuotaBridge",
+                "_CodeSignature/CodeResources", "Resources/AppIcon.icns", "Resources/Assets.car",
+                "Resources/en.lproj/Localizable.strings", "Resources/zh-Hant.lproj/Localizable.strings"}
+    folders = {str(parent) for name in expected for parent in Path(name).parents}
+    root = app / "Contents"
+    require(all(item.name == "Contents" for item in app.iterdir()), "Unexpected app content")
+    for item in root.rglob("*"):
+        name = str(item.relative_to(root))
+        require(not item.is_symlink(), "Unexpected Preview symlink")
+        if item.is_dir():
+            require(name in folders, "Unexpected Preview directory")
+            continue
+        require(name in expected and item.is_file() and 0 < item.stat().st_size <= 16 * 1024 * 1024,
+                "Unexpected Preview file")
+        expected.remove(name)
+        with item.open("rb") as source:
+            payload = source.read(16 * 1024 * 1024 + 1)
+        require(len(payload) == item.stat().st_size and not any(marker in payload for marker in
+                (b"/Users/", b"/private/tmp/", b"/var/folders/", b"__llvm_prf", b"__llvm_cov")),
+                "Private path or coverage instrumentation in Preview")
+    require(not expected, "Incomplete Preview payload")
+
+
+def verify_adhoc(path):
+    checked(["/usr/bin/codesign", "--verify", "--strict",
+             '-R=! (entitlement["com.apple.security.get-task-allow"] exists)', str(path)])
+    for output in signing_outputs(path):
+        flags = re.findall(rb"(?m)^CodeDirectory .*flags=0x([0-9a-fA-F]+)\(([^)]*)\)", output)
+        require(len(flags) == 1 and int(flags[0][0], 16) == 0x10002
+                and set(flags[0][1].split(b",")) == {b"adhoc", b"runtime"}
+                and re.findall(rb"(?m)^Signature=(.*)$", output) == [b"adhoc"]
+                and re.findall(rb"(?m)^TeamIdentifier=(.*)$", output) == [b"not set"]
+                and not re.search(rb"(?m)^Authority=", output), "Expected hardened ad hoc signature")
+
+
 def inspect_bundle(app, configuration, signing_type=None):
     require(app.name == "QuotaMew.app" and app.is_dir() and not app.is_symlink(), "Unexpected app")
     metadata = bundle_metadata(app)
     validate_layout(metadata, configuration)
     main = app / "Contents/MacOS/QuotaMew"
     helper = app / "Contents/Helpers/ClaudeQuotaBridge"
-    require(binary_architectures(main) == binary_architectures(helper), "Helper architecture mismatch")
+    arches = binary_architectures(main)
+    require(arches == binary_architectures(helper), "Helper architecture mismatch")
     checked(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)])
     checked(["/usr/bin/codesign", "--verify", "--strict", str(helper)])
     signing_identifier(helper)
     if configuration == "Release":
         signing_identifier(app)
-    if signing_type:
+    if signing_type == "adhoc-preview":
+        require(configuration == "Release" and arches == {b"arm64"}, "Expected arm64 Preview")
+        check_preview_payload(app)
+        verify_adhoc(app)
+        verify_adhoc(helper)
+    elif signing_type:
         require(signing_team(app, signing_type) == signing_team(helper, signing_type), "Helper signing team mismatch")
     return metadata
 
@@ -375,9 +432,10 @@ def mounted_dmg(dmg):
             shutil.rmtree(directory)
 
 
-def inspect_dmg(tag, channel, dmg):
+def inspect_dmg(tag, channel, dmg, adhoc_preview=False):
     dmg = Path(dmg).absolute()
     identity(tag, channel, dmg.name)
+    check_policy(tag, channel, adhoc_preview)
     require(dmg.is_file() and not dmg.is_symlink(), "Candidate DMG must be a regular file")
     before = dmg.lstat()
     digest = read_artifact(dmg, digest=True)
@@ -385,11 +443,19 @@ def inspect_dmg(tag, channel, dmg):
         app = packaged_app(mount)
         metadata = bundle_metadata(app)
         # Reject identity errors before running further security tools.
-        preliminary = candidate(tag, channel, dmg.name, metadata, {"type": "unsigned", "codesignVerified": False, "notarized": False, "stapled": False})
+        preliminary = candidate(tag, channel, dmg.name, metadata, unsigned_facts())
         validate_progression(preliminary, digest)
-        data = candidate(tag, channel, dmg.name, metadata, inspect_signing(app, dmg))
-        if tag != LAST_TAG:
-            inspect_bundle(app, "Release", data["signing"]["type"])
+        if adhoc_preview:
+            inspect_bundle(app, "Release", "adhoc-preview")
+            for path in (app, dmg):
+                status, _ = run_tool(["/usr/bin/xcrun", "stapler", "validate", str(path)])
+                require(status == 65, "Unexpected or unavailable Preview ticket evidence")
+            data = preliminary
+        else:
+            data = candidate(tag, channel, dmg.name, metadata, inspect_signing(app, dmg))
+            if tag != LAST_TAG:
+                require(data["signing"]["type"] == "developer-id", "Developer ID required")
+                inspect_bundle(app, "Release", "developer-id")
     require(file_stamp(before) == file_stamp(dmg.lstat()), "Candidate changed during inspection")
     return data
 
@@ -419,7 +485,8 @@ def interrupted(_signum, _frame):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--adhoc-preview", action="store_true", help="Only for the approved non-notarized beta.2 Preview")
     parser.add_argument("--tag", required=True)
     parser.add_argument("--channel", choices=("stable", "preview"), required=True)
     parser.add_argument("--dmg", type=Path, required=True)
@@ -436,7 +503,7 @@ def main(argv=None):
         require(not args.upgrade_from or args.verify, "Upgrade checks require --verify")
         require(not args.allow_previews or args.upgrade_from, "Preview opt-in requires an upgrade check")
         stamp = file_stamp(args.dmg.lstat()) if args.verify else None
-        data = inspect_dmg(args.tag, args.channel, args.dmg)
+        data = inspect_dmg(args.tag, args.channel, args.dmg, args.adhoc_preview)
         raw = serialize(data)
         if args.verify:
             verify_files(args.dmg, args.verify, data)
@@ -444,7 +511,7 @@ def main(argv=None):
             if args.upgrade_from:
                 tag, build, macos = args.upgrade_from
                 require(re.fullmatch(r"[1-9][0-9]{0,15}", build), "Invalid installed build")
-                status = upgrade_status(data, tag, int(build), macos, args.allow_previews)
+                status = upgrade_status(data, tag, int(build), macos, args.allow_previews, args.adhoc_preview)
                 print(status)
                 return 0 if status == "eligible-for-review" else 2
             print("Manifest and checksum match the inspected artifact")
