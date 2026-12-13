@@ -55,7 +55,7 @@ ChatGPT.app support relies on an undocumented packaging detail: the bundled Code
 
 Download `QuotaMew-v0.2.0.dmg` from [QuotaMew v0.2.0](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.2.0). This release supports the updated ChatGPT Desktop Codex runtime layout. Earlier QuotaPulse artifacts retain their original names.
 
-[Preview v0.3.0-beta.2](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.3.0-beta.2) also offers an opt-in Codex Account Activity window. Press ⌘R to refresh after switching accounts. The source controls date boundaries and coverage. Token activity does not establish billing.
+[Preview v0.3.0-beta.2](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.3.0-beta.2) adds Insights to the opt-in Codex Account Activity window introduced in [beta.1](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.3.0-beta.1). Press ⌘R to refresh after switching accounts. The source controls date boundaries and coverage. Token activity does not establish billing.
 
 1. Download the latest `.dmg`.
 2. Open the disk image.

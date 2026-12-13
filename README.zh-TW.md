@@ -55,7 +55,7 @@ ChatGPT.app 支援依賴未文件化的封裝細節：內附 Codex runtime 的�
 
 從 [QuotaMew v0.2.0](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.2.0) 下載 `QuotaMew-v0.2.0.dmg`。穩定版包含新版 ChatGPT Desktop 的 Codex 路徑相容性修正。早期 QuotaPulse 發行檔保留原名。
 
-[預覽版 v0.3.0-beta.2](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.3.0-beta.2) 另有需主動啟用的 Codex 帳號活動視窗。可用 ⌘R 重新整理，切換帳號後請先重新整理。來源日期的時區與涵蓋範圍未完整定義，Token 用量不能換算帳單。
+[預覽版 v0.3.0-beta.2](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.3.0-beta.2) 在 [beta.1](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.3.0-beta.1) 推出的 Codex 帳號活動視窗中新增活動洞察。帳號活動需主動啟用。可用 ⌘R 重新整理，切換帳號後請先重新整理。來源日期的時區與涵蓋範圍未完整定義，Token 用量不能換算帳單。
 
 1. 下載最新的 `.dmg`。
 2. 開啟磁碟映像檔。

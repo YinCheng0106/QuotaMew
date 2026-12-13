@@ -6,7 +6,9 @@ QuotaMew was previously known as QuotaPulse. Historical release entries retain t
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased] — v0.3.0-beta.2 Preview candidate (build 7)
+## [0.3.0-beta.2] - 2026-12-13
+
+[Preview release](https://github.com/YinCheng0106/QuotaMew/releases/tag/v0.3.0-beta.2) · build 7 · arm64
 
 - Add Activity Insights to opt-in Codex Account Activity. Distinguish missing days from reported zeros and compare periods only with sufficient coverage.
 - Refresh Account Activity over the shared Codex connection and clear invalidated snapshots. Keep activity in memory.
